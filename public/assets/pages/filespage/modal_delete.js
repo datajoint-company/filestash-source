@@ -13,15 +13,17 @@ export default function(render, removeLabel) {
 function renderDesktop(render, removeLabel) {
     const $modal = createElement(`
         <div>
-            <span style="white-space: nowrap;">
-                <span class="no-select">${t("Confirm by typing")} "</span>${removeLabel}<span class="no-select">"</span>
-            </span>
+            <label for="modal-delete-input" style="white-space: nowrap;">
+                <span class="no-select">${t("Confirm by typing")} "</span><span class="modal-delete-label"></span><span class="no-select">"</span>
+            </label>
             <form style="margin-top: 10px;">
-                <input class="component_input" type="text" autocomplete="new-password" value="">
+                <input id="modal-delete-input" class="component_input" type="text" autocomplete="new-password" value="">
                 <div class="modal-error-message"></div>
             </form>
         </div>
     `);
+    // A file name is user data: set as text, never parsed as HTML.
+    qs($modal, ".modal-delete-label").textContent = removeLabel;
     const ret = new rxjs.Subject();
     const isValid = () => $input.value === removeLabel;
     const $input = qs($modal, "input");

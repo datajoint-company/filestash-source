@@ -1,32 +1,10 @@
 all:
-	make build_init
-	make build_frontend
-	make build_backend
+	make init
+	make build
 
-build_init:
+init:
 	go get ./...
 	go generate -x ./server/...
 
-build_frontend:
-	NODE_ENV=production npm run build
-	mkdir -p ./server/ctrl/static/www/canary/
-	cp -R ./public/assets ./server/ctrl/static/www/canary/
-	cp -R ./public/*.html ./server/ctrl/static/www/canary/
-
-build_backend:
-	CGO_ENABLED=1 go build --tags "fts5" -o dist/filestash cmd/main.go
-
-build_backend_arm64:
-	CGO_ENABLED=1 GOOS=linux GOARCH=arm GOARM=7 CC=arm-linux-gnueabihf-gcc go build -o dist/filestash cmd/main.go
-
-build_backend_amd64:
-	GOOS=linux CGO_ENABLED=1 GOARCH=amd64 CC=gcc go build -o dist/filestash cmd/main.go
-
-clean_frontend:
-	rm -rf server/ctrl/static/www/
-
-clean_backend:
-	rm -rf dist
-
-debug:
-	CGO_ENABLED=1 go build --tags "fts5" -gcflags "all=-N -l" -o dist/filestash-debug cmd/main.go
+build:
+	go build --tags "fts5" -o dist/filestash$(if $(filter windows,$(GOOS)),.exe) cmd/main.go

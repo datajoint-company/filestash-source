@@ -1,10 +1,11 @@
 import { createElement } from "../../lib/skeleton/index.js";
 import rxjs from "../../lib/rx.js";
+import { fromMarkdown } from "../../pages/viewerpage/application_form.js";
 
 export function renderLeaf({ format, label, description, type }) {
     if (label === "banner") return createElement(`
         <div class="banner">
-            ${description}
+            ${fromMarkdown(description)}
         </div>
     `);
     const $el = createElement(`
@@ -33,12 +34,26 @@ export function useForm$($inputNodeList) {
     return rxjs.pipe(
         rxjs.mergeMap(() => $inputNodeList()),
         rxjs.mergeMap(($el) => rxjs.fromEvent($el, "input")),
-        rxjs.map((e) => ({
+        rxjs.mergeMap(($el) => {
+            if ($el.target.checkValidity() === false) {
+                $el.target.reportValidity();
+                return rxjs.EMPTY;
+            }
+            return rxjs.of($el);
+        }),
+        rxjs.mergeMap(async(e) => ({
             name: e.target.getAttribute("name"),
-            value: (function() {
+            value: await (async function() {
                 switch (e.target.getAttribute("type")) {
                 case "checkbox":
                     return e.target.checked;
+                case "file":
+                    if (e.target.files.length === 0) return null;
+                    return await new Promise((done) => {
+                        const reader = new window.FileReader();
+                        reader.readAsDataURL(e.target.files[0]);
+                        reader.onload = () => done(reader.result);
+                    });
                 default:
                     return e.target.value;
                 }

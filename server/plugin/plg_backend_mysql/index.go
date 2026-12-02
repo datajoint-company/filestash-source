@@ -252,6 +252,10 @@ func (this Mysql) Ls(path string) ([]os.FileInfo, error) {
 	return nil, ErrNotValid
 }
 
+func (this Mysql) Stat(path string) (os.FileInfo, error) {
+	return nil, ErrNotImplemented
+}
+
 func (this Mysql) Cat(path string) (io.ReadCloser, error) {
 	defer this.db.Close()
 	location, err := NewDBLocation(path)
@@ -374,7 +378,7 @@ func (this Mysql) Cat(path string) (io.ReadCloser, error) {
 			case "mediumblob":
 				el.Value = fmt.Sprintf("%s", *pval)
 				el.Type = "file"
-			case "tinnyblob":
+			case "tinyblob":
 				el.Value = fmt.Sprintf("%s", *pval)
 				el.Type = "file"
 			default:
@@ -560,6 +564,9 @@ func (this Mysql) Save(path string, file io.Reader) error {
 	}
 	var d []SqlKeyParams = make([]SqlKeyParams, 0)
 	for key, value := range data {
+		if _, ok := sqlFields.All[key]; !ok {
+			return ErrNotValid
+		}
 		d = append(d, SqlKeyParams{key, value.Value})
 	}
 
@@ -621,7 +628,7 @@ func NewDBLocation(path string) (DBLocation, error) {
 
 	p := strings.Split(strings.Trim(path, "/"), "/")
 	isValid := func(str string) bool { // https://dev.mysql.com/doc/refman/8.0/en/identifiers.html
-		return regexp.MustCompile(`^[0-9,a-z,A-Z$_]*$`).MatchString(str)
+		return regexp.MustCompile(`^[0-9a-zA-Z$_]+$`).MatchString(str)
 	}
 
 	if lPath := len(p); lPath == 0 {

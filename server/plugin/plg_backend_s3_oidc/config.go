@@ -73,7 +73,7 @@ var token_endpoint = func() string {
 		if f.Default != "" {
 			f.Placeholder = fmt.Sprintf("Default: '%s'", f.Default)
 		} else {
-			f.Placeholder = "https://keycloak-qa.datajoint.io/realms/datajoint/protocol/openid-connect/token"
+			f.Placeholder = "https://keycloak.example.org/realms/<realm>/protocol/openid-connect/token"
 		}
 		return f
 	}).String()
@@ -127,7 +127,7 @@ var bucket = func() string {
 		if f.Default != "" {
 			f.Placeholder = fmt.Sprintf("Default: '%s'", f.Default)
 		} else {
-			f.Placeholder = "dj-sciops"
+			f.Placeholder = "my-bucket"
 		}
 		return f
 	}).String()
@@ -164,24 +164,6 @@ var sts_duration = func() string {
 			f.Placeholder = fmt.Sprintf("Default: '%s'", f.Default)
 		} else {
 			f.Placeholder = "3600"
-		}
-		return f
-	}).String()
-}
-
-var iframe_override = func() string {
-	return Config.Get("features.protection.iframe").Schema(func(f *FormElement) *FormElement {
-		if f == nil {
-			f = &FormElement{}
-		}
-		f.Name = "iframe"
-		f.Type = "text"
-		f.Description = "list of domains who can use the application from an iframe. eg: https://www.filestash.app http://example.com"
-		f.Default = os.Getenv("FS_IFRAME_OVERRIDE")
-		if f.Default != "" {
-			f.Placeholder = fmt.Sprintf("Default: '%s'", f.Default)
-		} else {
-			f.Placeholder = ""
 		}
 		return f
 	}).String()
@@ -251,7 +233,6 @@ func loadS3OIDCConfig() {
 	bucket()
 	region()
 	sts_duration()
-	iframe_override()
 	credential_mode()
 	role_arn_prefix()
 	issuer()
