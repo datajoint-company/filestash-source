@@ -29,9 +29,7 @@ func init() {
 	Hooks.Register.Thumbnailer("image/jpeg", &transcoder{runner(jpeg), "image/jpeg", -200})
 	Hooks.Register.Thumbnailer("image/png", &transcoder{runner(png), "image/webp", -200})
 	Hooks.Register.Thumbnailer("image/gif", &transcoder{runner(gif), "image/webp", -300})
-	Hooks.Register.Thumbnailer("image/heic", &transcoder{runner(heif), "image/jpeg", -200})
 	Hooks.Register.Thumbnailer("image/webp", &transcoder{runner(webp), "image/webp", -200})
-	Hooks.Register.Thumbnailer("image/tiff", &transcoder{runner(tiff), "image/webp", -200})
 	rawMimeType := []string{
 		"image/x-canon-cr2", "image/x-tif", "image/x-canon-cr2", "image/x-canon-crw",
 		"image/x-nikon-nef", "image/x-nikon-nrw", "image/x-sony-arw", "image/x-sony-sr2",
@@ -44,28 +42,25 @@ func init() {
 		Hooks.Register.Thumbnailer(mType, &transcoder{runner(raw), "image/jpeg", -200})
 	}
 
-	Hooks.Register.ProcessFileContentBeforeSend(func(reader io.ReadCloser, ctx *App, res *http.ResponseWriter, req *http.Request) (io.ReadCloser, error) {
+	Hooks.Register.ProcessFileContentBeforeSend(func(reader io.ReadCloser, ctx *App, res *http.ResponseWriter, req *http.Request) (io.ReadCloser, bool, error) {
 		query := req.URL.Query()
 		mType := GetMimeType(query.Get("path"))
 		if strings.HasPrefix(mType, "image/") == false {
-			return reader, nil
+			return reader, false, nil
 		} else if query.Get("thumbnail") == "true" {
-			return reader, nil
+			return reader, false, nil
 		} else if query.Get("size") == "" {
-			return reader, nil
+			return reader, false, nil
 		}
 		sizeInt, err := strconv.Atoi(query.Get("size"))
 		if err != nil {
-			return reader, nil
+			return reader, false, nil
 		}
-		if mType == "image/heic" {
-			return transcoder{runner(heif), "image/jpeg", sizeInt}.
-				Generate(reader, ctx, res, req)
-		} else if contains(rawMimeType, mType) {
-			return transcoder{runner(raw), "image/jpeg", sizeInt}.
-				Generate(reader, ctx, res, req)
+		if !contains(rawMimeType, mType) {
+			return reader, false, nil
 		}
-		return reader, nil
+		thumb, err := transcoder{runner(raw), "image/jpeg", sizeInt}.Generate(reader, ctx, res, req)
+		return thumb, true, err
 	})
 }
 

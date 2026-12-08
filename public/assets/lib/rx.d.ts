@@ -2,14 +2,14 @@ import type { Observer, Observable as coreObservable } from "rx-core";
 
 import {
     fromEvent, startWith, Observable,
-    catchError, tap, first, of,
+    catchError, tap, first, of, pairwise,
     map, mapTo, filter, mergeMap, EMPTY, empty,
     switchMapTo, switchMap,
     BehaviorSubject, Subject, ReplaySubject,
-    pipe, share, toArray, distinctUntilChanged, from,
+    pipe, share, toArray, distinctUntilChanged, from, finalize,
     combineLatest, shareReplay, race, repeat, interval, merge,
     debounceTime, debounce, delay, concatMap, distinct, scan, throwError,
-    zip, animationFrames, retry, forkJoin, skip, takeUntil, timer,
+    zip, animationFrames, retry, forkJoin, skip, skipUntil, takeUntil, timer, withLatestFrom,
 } from "./vendor/rxjs/rxjs.min.js";
 
 import * as rxajax from "./vendor/rxjs/rxjs-ajax.min.js";
@@ -42,6 +42,7 @@ declare const rxjs: {
     map: typeof map,
     mapTo: typeof mapTo,
     filter: typeof filter,
+    finalize: typeof finalize,
     mergeMap: typeof mergeMap,
     switchMapTo: typeof switchMapTo,
     switchMap: typeof switchMap,
@@ -56,8 +57,11 @@ declare const rxjs: {
     zip: typeof zip,
     forkJoin: typeof forkJoin,
     skip: typeof skip,
+    skipUntil: typeof skipUntil,
     takeUntil: typeof takeUntil,
     timer: typeof timer,
+    pairwise: typeof pairwise,
+    withLatestFrom: typeof withLatestFrom,
 };
 
 export default rxjs;
@@ -74,6 +78,6 @@ export function stateMutation($node: HTMLElement, attr: string);
 
 export function preventDefault(): typeof tap;
 
-export function onClick($node: HTMLElement): ReturnType<typeof fromEvent>;
+export function onClick($node: HTMLElement,  opts?: { preventDefault?: boolean }): ReturnType<typeof fromEvent>;
 
 export function onLoad($node: HTMLElement): void;

@@ -7,10 +7,11 @@ import assert from "../../lib/assert.js";
 import { AjaxError } from "../../lib/error.js";
 import t from "../../locales/index.js";
 
-import { currentPath } from "./helper.js";
+import { currentPath, isAlreadyFocused } from "./helper.js";
 import { setPermissions } from "./model_acl.js";
 import fscache from "./cache.js";
 import { ls as middlewareLs } from "./model_virtual_layer.js";
+import { tagFilter } from "./model_tag.js";
 
 /*
  * The naive approach would be to make an API call and refresh the screen after an action
@@ -27,7 +28,7 @@ import { ls as middlewareLs } from "./model_virtual_layer.js";
 
 const handleSuccess = (text) => rxjs.tap(() => notification.info(text));
 const handleError = rxjs.catchError((err) => {
-    notification.error(err);
+    notification.error(t(err.message));
     throw err;
 });
 const handleErrorRedirectLogin = rxjs.catchError((err) => {
@@ -78,13 +79,37 @@ export const mv = (from, to) => ajax({
 
 export const save = () => rxjs.of(null).pipe(rxjs.delay(1000));
 
+const bc = new BroadcastChannel("filestash::ls::refresh");
+
 export const ls = (path) => {
-    const lsFromCache = (path) => rxjs.from(fscache().get(path));
-    const lsFromHttp = (path) => ajax({
-        url: withURLParams(`api/files/ls?path=${encodeURIComponent(path)}`),
-        method: "GET",
-        responseType: "json",
-    }).pipe(
+    const lsFromCache = (fullpath) => rxjs.from(fscache().get(fullpath));
+    const lsFromHttp = (fullpath) => rxjs.merge(
+        rxjs.of(null),
+        new rxjs.Observable((subscriber) => {
+            const source = new EventSource(withURLParams("api/files/watch"), {
+                withCredentials: true,
+            });
+            source.onmessage = (event) => {
+                let { kind, echo, op, path } = JSON.parse(event.data);
+                if (kind !== "fs" || echo !== false) return;
+                switch (op) {
+                case "mkdir": case "rm": case "mv":
+                    path = path.replace(new RegExp("\/$"), "");
+                case "save": case "touch":
+                    const suffix = basename(path);
+                    path = path.endsWith(suffix) ? path.slice(0, -suffix.length) : path;
+                }
+                if (fullpath === path) subscriber.next();
+            };
+            source.onerror = () => source.close();
+            return () => source.close();
+        }),
+    ).pipe(
+        rxjs.switchMap(() => ajax({
+            url: withURLParams(`api/files/ls?path=${encodeURIComponent(fullpath)}`),
+            method: "GET",
+            responseType: "json",
+        })),
         handleErrorRedirectLogin,
         rxjs.map(({ responseJSON }) => ({
             files: responseJSON.results,
@@ -100,15 +125,31 @@ export const ls = (path) => {
         lsFromCache(path),
         rxjs.merge(
             rxjs.of(null),
-            rxjs.merge(rxjs.of(null), rxjs.fromEvent(window, "keydown").pipe( // "r" shorcut
-                rxjs.filter((e) => e.keyCode === 82 && assert.type(document.activeElement, HTMLElement).tagName !== "INPUT"),
-            )).pipe(rxjs.switchMap(() => lsFromHttp(path))),
+            rxjs.merge(
+                rxjs.of(null), rxjs.fromEvent(window, "keydown").pipe( // "r" shorcut
+                    rxjs.filter((e) => e.keyCode === 82 && !isAlreadyFocused()),
+                ),
+                rxjs.fromEvent(bc, "message"),
+            ).pipe(
+                rxjs.switchMap(() => lsFromHttp(path)),
+                rxjs.catchError((err) => navigator.onLine ? rxjs.throwError(err) : rxjs.EMPTY),
+            ),
         ),
+        rxjs.merge(
+            rxjs.of(navigator.onLine),
+            rxjs.fromEvent(window, "online"),
+            rxjs.fromEvent(window, "offline"),
+        )
     ).pipe(
         rxjs.mergeMap(([cache, http]) => {
             if (http) return rxjs.of(http);
             if (cache) return rxjs.of(cache);
             return rxjs.EMPTY;
+        }),
+        rxjs.map(({ files, ...res }) => {
+            if (navigator.onLine) res["files"] = files;
+            else res["files"] = files.map((file) => file.type === "file" ? { ...file, offline: true } : file);
+            return res;
         }),
         rxjs.distinctUntilChanged((prev, curr) => {
             let refresh = false;
@@ -118,7 +159,8 @@ export const ls = (path) => {
                 for (let i=0; i<curr.files.length; i++) {
                     if (curr.files[i].type !== prev.files[i].type ||
                         curr.files[i].size !== prev.files[i].size ||
-                        curr.files[i].name !== prev.files[i].name) {
+                        curr.files[i].name !== prev.files[i].name ||
+                        curr.files[i].offline !== prev.files[i].offline) {
                         refresh = true;
                         break;
                     }
@@ -128,7 +170,13 @@ export const ls = (path) => {
         }),
         rxjs.tap(({ permissions }) => setPermissions(path, permissions)),
         middlewareLs(path),
+        tagFilter(path),
     );
+};
+
+export const refresh = () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 82 }));
+    bc.postMessage(null);
 };
 
 export const search = (term) => ajax({
@@ -137,6 +185,13 @@ export const search = (term) => ajax({
 }).pipe(rxjs.map(({ responseJSON }) => ({
     files: responseJSON.results,
 })));
+
+export const searchUrlParam = (term = null) => {
+    const url = new URL(location.href);
+    if (term) url.searchParams.set("q", term);
+    else url.searchParams.delete("q");
+    history.replaceState(history.state, "", url.toString());
+};
 
 class Hook {
     constructor() {

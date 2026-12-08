@@ -8,14 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	. "github.com/mickael-kerjean/filestash/server/common"
 )
 
-const (
-	VideoCachePath = "data/cache/video-thumbnail/"
-)
+var VideoCachePath = filepath.Join(TMP_PATH, "video-thumbnail")
 
 var plugin_enable = func() bool {
 	return Config.Get("features.video.enable_thumbnail").Schema(func(f *FormElement) *FormElement {
@@ -32,17 +31,14 @@ var plugin_enable = func() bool {
 }
 
 func init() {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		Hooks.Register.Onload(func() {
-			Log.Warning("plg_video_thumbnail::init error=ffmpeg_not_installed")
-		})
-		return
-	}
-
 	Hooks.Register.Onload(func() {
 		if plugin_enable() == false {
 			return
+		} else if _, err := exec.LookPath("ffmpeg"); err != nil {
+			Log.Warning("plg_video_thumbnail::init error=ffmpeg_not_installed")
+			return
 		}
+
 		cachePath := GetAbsolutePath(VideoCachePath)
 		os.RemoveAll(cachePath)
 		os.MkdirAll(cachePath, os.ModePerm)

@@ -1,4 +1,5 @@
 import { createElement } from "../lib/skeleton/index.js";
+import { qs, safe } from "../lib/dom.js";
 import { gid } from "../lib/random.js";
 import { ApplicationError } from "../lib/error.js";
 
@@ -20,7 +21,7 @@ export function formTmpl(options = {}) {
             const { label } = opts;
             return createElement(`
                 <fieldset>
-                    <legend class="no-select">${format(label)}</legend>
+                    <legend class="no-select">${safe(format(label))}</legend>
                 </fieldset>
             `);
         },
@@ -32,7 +33,7 @@ export function formTmpl(options = {}) {
             const { label } = opts;
             return createElement(`
                 <label>
-                    ${format(label)}
+                    ${safe(format(label))}
                 </label>
             `);
         },
@@ -54,19 +55,29 @@ export function $renderInput(options = {}) {
             readonly = false,
             path = [],
             datalist = null,
-            options = null
+            options = null,
+            pattern = null,
         } = props;
 
         const attrs = [];
-        attrs.push(($node) => $node.setAttribute("name", path.join(".")));
+        attrs.push(($node) => {
+            $node.setAttribute("name", path.join("."));
+            $node.setAttribute("autocorrect", "off");
+            $node.setAttribute("autocapitalize", "off");
+            $node.setAttribute("spellcheck", "false");
+        });
         if (id) attrs.push(($node) => $node.setAttribute("id", id));
         if (placeholder) attrs.push(($node) => $node.setAttribute("placeholder", placeholder));
         if (!autocomplete || props.autocomplete === false) attrs.push(($node) => {
             $node.setAttribute("autocomplete", "off");
-            $node.setAttribute("autocorrect", "off");
-            $node.setAttribute("autocapitalize", "off");
-            $node.setAttribute("spellcheck", "off");
+            if (type === "password") {
+                $node.setAttribute("data-lpignore", "true"); // LastPass
+                $node.setAttribute("data-1p-ignore", "true"); // 1Password
+                $node.setAttribute("data-bwignore", "true"); // Bitwarden
+                $node.setAttribute("data-protonpass-ignore", "true"); // Proton Pass
+            }
         });
+        if (pattern) attrs.push(($node) => $node.setAttribute((type !== "file" ? "pattern" : "accept"), pattern));
         if (required) attrs.push(($node) => $node.setAttribute("required", ""));
         if (readonly) attrs.push(($node) => $node.setAttribute("disabled", ""));
 
@@ -136,7 +147,7 @@ export function $renderInput(options = {}) {
                 />
             `);
             if (!($input instanceof HTMLInputElement)) throw new ApplicationError("INTERNAL_ERROR", "assumption failed: missing input");
-            else if (value) $input.value = value;
+            else if (typeof value === "number") $input.value = String(value);
             attrs.map((setAttribute) => setAttribute($input));
             return $input;
         }
@@ -243,6 +254,7 @@ export function $renderInput(options = {}) {
                 />
             `);
             if (!($input instanceof HTMLInputElement)) throw new ApplicationError("INTERNAL_ERROR", "assumption failed: missing input");
+            else if (typeof value === "number") $input.value = new Date(value).toISOString().slice(0, 10);
             else if (value) $input.value = value;
             attrs.map((setAttribute) => setAttribute($input));
             return $input;
@@ -260,19 +272,49 @@ export function $renderInput(options = {}) {
             return $input;
         }
         case "image": {
-            const $img = createElement("<img />");
+            const $img = createElement("<img alt=\"preview\" />");
             $img.setAttribute("id", id);
             $img.setAttribute("src", value);
             return $img;
         }
-        case "file": { // TODO
-            return createElement(`
-                <input
-                    type="password"
-                    class="component_input"
-                    readonly
-                />
+        case "file": {
+            const $file = createElement(`
+                <div className="fileupload-image">
+                    <input
+                        type="file"
+                        class="component_input"
+                    />
+                    <div class="preview" style="margin-top:-15px;"></div>
+                </div>
             `);
+            const $preview = qs($file, ".preview");
+            const draw = (val) => {
+                $preview.innerHTML = "";
+                if ((val || "").substring(0, 10) === "data:image") $preview.appendChild(createElement(`
+                    <img class="full-width" src="${safe(val)}" alt="preview" />
+                `));
+                else if ((val || "").substring(0, 20) === "data:application/pdf") $preview.appendChild(createElement(`
+                    <object class="full-width" type="application/pdf" data="${safe(val)}" style="height:250px;" />
+                `));
+            };
+            const $input = qs($file, "input");
+            $input.onchange = (e) => {
+                if (e.target.files.length === 0) {
+                    draw(null);
+                    return;
+                }
+                const reader = new window.FileReader();
+                reader.readAsDataURL(e.target.files[0]);
+                reader.onload = () => draw(reader.result);
+            };
+            $file.oncancel = () => {
+                if (!value) return;
+                $input.dispatchEvent(new Event("input"));
+                draw(null);
+            };
+            attrs.map((setAttribute) => setAttribute($input));
+            draw(value);
+            return $file;
         }
         default: {
             const $input = createElement(`

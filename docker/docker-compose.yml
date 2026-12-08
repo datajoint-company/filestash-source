@@ -5,6 +5,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.debug
       # dockerfile: docker/Dockerfile
+      args:
+        - BUILD_REF
       tags:
         - registry.example.org/filestash:latest
       cache_from:
@@ -12,7 +14,7 @@ services:
       cache_to:
         - type=gha
     container_name: filestash
-    image: registry.example.org/filestash:0.2.9
+    image: registry.example.org/filestash:0.3.1
     restart: always
     environment:
     - ADMIN_PASSWORD
@@ -27,6 +29,8 @@ services:
     - ONLYOFFICE_URL=http://onlyoffice
     - FS_IFRAME_OVERRIDE=''
     - FS_CUSTOM_CSS
+    - FS_UPLOAD_NOTICE
+    - FS_UPLOAD_DROPZONE
     - FS_UPLOAD_BUTTON
     - FS_REFRESH_AFTER_UPLOAD
     - FS_FILEPAGE_DEFAULT_VIEW
@@ -34,6 +38,7 @@ services:
     - FS_FILEPAGE_DEFAULT_SORT
     - FS_ZIP_TIMEOUT
     - FS_SHARE_ENABLE
+    - FS_SOURCE_URL
     # s3_oidc plugin
     - FS_S3_OIDC_DEFAULT_ROLE_ARN
     - FS_S3_OIDC_CLIENT_SECRET
@@ -48,6 +53,21 @@ services:
     - "8334:8334"
     volumes:
     - filestash:/app/data/state/
+
+  # Local S3 store for development, in place of MinIO. Sign in with the plain s3
+  # backend: endpoint http://s3:8333, keys from docker/seaweedfs/s3.json.
+  s3:
+    profiles: ["local"]
+    container_name: filestash_s3
+    image: chrislusf/seaweedfs:3.97
+    # Small volumes, at most 16: by default SeaweedFS reserves about 1 GB per volume
+    # and fills a Docker Desktop disk before a few MB are stored.
+    command: server -dir=/data -master.volumeSizeLimitMB=128 -volume.max=16 -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+    - "8333:8333"
+    volumes:
+    - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    - s3data:/data
 
   wopi_server:
     container_name: filestash_wopi
@@ -82,8 +102,9 @@ services:
       - sh
       - -c
       - |
-        go test -v ./server/common ./server/plugin/plg_backend_s3_oidc
+        go test -v -race ./server/pkg/config ./server/pkg/files ./server/pkg/frontend ./server/pkg/token ./server/pkg/workflow ./server/pkg/workflow/trigger ./server/plugin/plg_backend_s3 ./server/plugin/plg_backend_s3_oidc
         # go test -v ./server/plugin/...
 
 volumes:
     filestash: {}
+    s3data: {}

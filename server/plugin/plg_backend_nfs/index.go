@@ -1,13 +1,15 @@
 package plg_backend_nfs
 
 import (
-	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	. "github.com/mickael-kerjean/filestash/server/common"
+	"github.com/mickael-kerjean/filestash/server/pkg/system"
 
 	"github.com/vmware/go-nfs-client/nfs"
 	"github.com/vmware/go-nfs-client/nfs/rpc"
@@ -15,11 +17,14 @@ import (
 	"github.com/vmware/go-nfs-client/nfs/xdr"
 )
 
+var NfsCache AppCache
+
 type NfsShare struct {
 	mount *nfs.Mount
 	v     *nfs.Target
 	auth  rpc.Auth
-	ctx   context.Context
+	mu    *sync.Mutex
+	wg    *sync.WaitGroup
 	uid   uint32
 	gid   uint32
 	gids  []uint32
@@ -28,6 +33,22 @@ type NfsShare struct {
 func init() {
 	Backend.Register("nfs", NfsShare{})
 	util.DefaultLogger.SetDebug(false)
+
+	NfsCache = NewAppCache(2, 1)
+	NfsCache.OnEvict(func(key string, value interface{}) {
+		c := value.(*NfsShare)
+		if c == nil {
+			Log.Warning("plg_backend_nfs::nfs is nil on close")
+			return
+		} else if c.wg == nil {
+			c.Close()
+			Log.Warning("plg_backend_nfs::wg is nil on close")
+			return
+		}
+		c.wg.Wait()
+		Log.Debug("plg_backend_nfs::vacuum")
+		c.Close()
+	})
 }
 
 func (this NfsShare) Init(params map[string]string, app *App) (IBackend, error) {
@@ -37,31 +58,49 @@ func (this NfsShare) Init(params map[string]string, app *App) (IBackend, error) 
 	if params["machine_name"] == "" {
 		params["machine_name"] = "Filestash"
 	}
-	params["username"] = params["uid"]
-	uid, gid, gids := ExtractUserInfo(params["uid"], params["gid"], params["gids"])
-	Log.Debug("plg_backend_nfs::userInfo user=%s uid=%d gid=%d gids=%+v", params["uid"], uid, gid, gids)
 
-	mount, err := nfs.DialMount(params["hostname"])
-	if err != nil {
-		return nil, err
+	if c := NfsCache.Get(params); c != nil {
+		d := c.(*NfsShare)
+		if d == nil {
+			Log.Warning("plg_backend_nfs::nfs is nil on get")
+			return nil, ErrInternal
+		} else if d.wg == nil {
+			Log.Warning("plg_backend_nfs::wg is nil on get")
+			return nil, ErrInternal
+		}
+		d.wg.Add(1)
+		go func() {
+			<-app.Context.Done()
+			d.wg.Done()
+		}()
+		return d, nil
 	}
-	auth := NewAuthUnix(params["machine_name"], uid, gid, gids, params["gids"])
-	v, err := mount.Mount(
-		params["target"],
-		auth,
+
+	var (
+		gids []GroupLabel
+		err  error
 	)
-	if err != nil {
+	this.uid, this.gid, gids = ExtractUserInfo(params["uid"], params["gid"], params["gids"])
+	if this.mount, err = nfs.DialMount(params["hostname"]); err != nil {
 		return nil, err
 	}
-	return NfsShare{mount, v, auth, app.Context, uid, gid, toGids(gids)}, nil
-}
-
-func toGids(gids []GroupLabel) []uint32 {
-	g := make([]uint32, len(gids))
-	for i, _ := range gids {
-		g[i] = gids[i].Id
+	this.auth = NewAuthUnix(params["machine_name"], this.uid, this.gid, gids, params["gids"])
+	if this.v, err = this.mount.Mount(
+		params["target"],
+		this.auth,
+	); err != nil {
+		return nil, err
 	}
-	return g
+	this.gids = toGids(gids)
+	this.mu = new(sync.Mutex)
+	this.wg = new(sync.WaitGroup)
+	this.wg.Add(1)
+	go func() {
+		<-app.Context.Done()
+		this.wg.Done()
+	}()
+	NfsCache.Set(params, &this)
+	return &this, nil
 }
 
 func (this NfsShare) LoginForm() Form {
@@ -123,6 +162,11 @@ func (this NfsShare) LoginForm() Form {
 }
 
 func (this NfsShare) Meta(path string) Metadata {
+	if this.uid == 0 {
+		return Metadata{}
+	}
+	this.mu.Lock()
+	defer this.mu.Unlock()
 	f, _, err := this.v.Lookup(strings.TrimSuffix(path, "/"))
 	if err != nil {
 		return Metadata{}
@@ -136,20 +180,41 @@ func (this NfsShare) Meta(path string) Metadata {
 
 	if fattr == nil { // happen at the root
 		return Metadata{}
-	} else if isIn(fattr.UID, []uint32{this.uid}) ||
-		isIn(fattr.GID, []uint32{this.gid}) ||
-		isIn(fattr.GID, this.gids) {
-		return Metadata{}
+	}
+	var (
+		r, w  bool
+		perms = fattr.Mode().Perm()
+	)
+	if perms&0002 != 0 {
+		w = true
+	}
+	if perms&0004 != 0 {
+		r = true
+	}
+	if fattr.UID == this.uid {
+		if perms&0400 != 0 {
+			r = true
+		}
+		if perms&0200 != 0 {
+			w = true
+		}
+	}
+	if (fattr.GID == this.gid) || isIn(fattr.GID, this.gids) {
+		if perms&0040 != 0 {
+			r = true
+		}
+		if perms&0020 != 0 {
+			w = true
+		}
 	}
 	return Metadata{
-		CanSee:             NewBool(false),
-		CanCreateFile:      NewBool(false),
-		CanCreateDirectory: NewBool(false),
-		CanRename:          NewBool(false),
-		CanMove:            NewBool(false),
-		CanUpload:          NewBool(false),
-		CanDelete:          NewBool(false),
-		CanShare:           NewBool(false),
+		CanSee:             NewBool(r),
+		CanCreateFile:      NewBool(w),
+		CanCreateDirectory: NewBool(w),
+		CanRename:          NewBool(w),
+		CanMove:            NewBool(w),
+		CanUpload:          NewBool(w),
+		CanDelete:          NewBool(w),
 	}
 }
 
@@ -163,7 +228,8 @@ func isIn(id uint32, list []uint32) bool {
 }
 
 func (this NfsShare) Ls(path string) ([]os.FileInfo, error) {
-	defer this.Close()
+	this.mu.Lock()
+	defer this.mu.Unlock()
 	files := make([]os.FileInfo, 0)
 
 	dirs, err := this.v.ReadDirPlus(path)
@@ -201,31 +267,79 @@ func (this NfsShare) Ls(path string) ([]os.FileInfo, error) {
 			}(),
 			FSize: int64(dir.Attr.Attr.Filesize),
 			FTime: int64(dir.Attr.Attr.Ctime.Seconds),
+			Metadata: map[string]any{
+				"uid":   dir.Attr.Attr.UID,
+				"gid":   dir.Attr.Attr.GID,
+				"owner": system.Username(fmt.Sprint(dir.Attr.Attr.UID)),
+				"group": system.Groupname(fmt.Sprint(dir.Attr.Attr.GID)),
+				"mode":  fmt.Sprintf("%#o", dir.Attr.Attr.FileMode),
+				"atime": int64(dir.Attr.Attr.Atime.Seconds) * 1000,
+				"mtime": int64(dir.Attr.Attr.Mtime.Seconds) * 1000,
+			},
 		})
 	}
 	return files, nil
 }
 
+func (this NfsShare) Stat(path string) (os.FileInfo, error) {
+	this.mu.Lock()
+	defer this.mu.Unlock()
+
+	f, _, err := this.v.Lookup(this.nfsPath(path))
+	if err != nil {
+		return nil, err
+	} else if f == nil {
+		return nil, ErrNotFound
+	}
+	file := File{FName: filepath.Base(path), FType: "file"}
+	fattr, ok := f.(*nfs.Fattr)
+	if ok == false || fattr == nil {
+		return nil, ErrNotFound
+	} else if fattr.Type == 2 {
+		file.FType = "directory"
+	}
+	file.FSize = int64(fattr.Filesize)
+	file.FTime = int64(fattr.Ctime.Seconds)
+	return file, nil
+}
+
 func (this NfsShare) Cat(path string) (io.ReadCloser, error) {
-	go func() {
-		<-this.ctx.Done()
-		this.Close()
-	}()
-	rc, err := this.v.OpenFile(path, 0777)
+	this.mu.Lock()
+	rc, err := this.v.Open(path)
+	this.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return rc, nil
+	return &nfsReadCloser{rc, this.mu}, nil
+}
+
+type nfsReadCloser struct {
+	io.ReadCloser
+	mu *sync.Mutex
+}
+
+func (r *nfsReadCloser) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ReadCloser.Read(p)
+}
+
+func (r *nfsReadCloser) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ReadCloser.Close()
 }
 
 func (this NfsShare) Mkdir(path string) error {
-	defer this.Close()
+	this.mu.Lock()
+	defer this.mu.Unlock()
 	_, err := this.v.Mkdir(this.nfsPath(path), 0775)
 	return err
 }
 
 func (this NfsShare) Rm(path string) error {
-	defer this.Close()
+	this.mu.Lock()
+	defer this.mu.Unlock()
 	if strings.HasSuffix(path, "/") {
 		return this.v.RemoveAll(this.nfsPath(path))
 	}
@@ -236,8 +350,8 @@ func (this NfsShare) Rm(path string) error {
 // PR aren't handled by vmware, we did come with the implementation as
 // of RFC1813 in: https://www.rfc-editor.org/rfc/rfc1813#section-3.3.14
 func (this NfsShare) Mv(from string, to string) error {
-	defer this.Close()
-
+	this.mu.Lock()
+	defer this.mu.Unlock()
 	f, fName := filepath.Split(this.nfsPath(from))
 	_, fh, err := this.v.Lookup(f)
 	if err != nil {
@@ -288,14 +402,33 @@ func (this NfsShare) Touch(path string) error {
 }
 
 func (this NfsShare) Save(path string, file io.Reader) error {
-	defer this.Close()
+	this.mu.Lock()
 	w, err := this.v.OpenFile(path, 0644)
+	this.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, file)
-	w.Close()
+	nw := &nfsWriteCloser{w, this.mu}
+	_, err = io.Copy(nw, file)
+	nw.Close()
 	return err
+}
+
+type nfsWriteCloser struct {
+	io.WriteCloser
+	mu *sync.Mutex
+}
+
+func (w *nfsWriteCloser) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.WriteCloser.Write(p)
+}
+
+func (w *nfsWriteCloser) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.WriteCloser.Close()
 }
 
 func (this NfsShare) Close() {

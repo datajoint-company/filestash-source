@@ -1,16 +1,27 @@
 package plg_backend_samba
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/hirochachacha/go-smb2"
 	. "github.com/mickael-kerjean/filestash/server/common"
+
+	krbclient "github.com/go-krb5/krb5/client"
+	krbconfig "github.com/go-krb5/krb5/config"
+	krbnametype "github.com/go-krb5/krb5/iana/nametype"
+	krbspnego "github.com/go-krb5/krb5/spnego"
+	krbtypes "github.com/go-krb5/krb5/types"
+
+	"github.com/hirochachacha/go-smb2/v2"
+	"github.com/hirochachacha/go-smb2/v2/auth"
 )
 
 var SambaCache AppCache
@@ -18,34 +29,41 @@ var SambaCache AppCache
 func init() {
 	Backend.Register("samba", Samba{})
 
-	SambaCache = NewAppCache(30)
+	SambaCache = NewAppCache()
 	SambaCache.OnEvict(func(key string, value interface{}) {
 		smb := value.(*Samba)
+		if smb.inflight.Load() != 0 {
+			SambaCache.SetKey(key, smb)
+			return
+		}
 		for key, _ := range smb.share {
-			if err := smb.share[key].Umount(); err != nil {
+			if err := smb.share[key].Unmount(context.Background()); err != nil {
 				Log.Warning("samba: error unmounting share: %v", err)
 			}
 		}
-		if err := smb.session.Logoff(); err != nil {
+		if err := smb.session.Close(); err != nil {
 			Log.Warning("samba: error logging out: %v", err)
+		}
+		if smb.kerberos != nil {
+			smb.kerberos.Destroy()
 		}
 	})
 }
 
 type Samba struct {
-	session *smb2.Session
-	share   map[string]*smb2.Share
+	share    map[string]*smb2.Share
+	inflight *atomic.Int32
+	session  *smb2.Session
+	kerberos *krbclient.Client
+	app      *App
 }
 
-func (smb Samba) Init(params map[string]string, app *App) (IBackend, error) {
-	if c := SambaCache.Get(params); c != nil {
-		return c.(*Samba), nil
-	}
+func (this Samba) Init(params map[string]string, app *App) (IBackend, error) {
 	if strings.HasPrefix(params["host"], "smb://") == false {
 		params["host"] = "smb://" + params["host"]
 	}
 	if u, err := url.Parse(params["host"]); err == nil {
-		params["host"] = u.Host
+		params["host"] = u.Hostname()
 		if params["port"] == "" {
 			params["port"] = u.Port()
 		}
@@ -62,33 +80,80 @@ func (smb Samba) Init(params map[string]string, app *App) (IBackend, error) {
 	if params["port"] == "" {
 		params["port"] = "445"
 	}
-
-	host := fmt.Sprintf("%s:%s", params["host"], params["port"])
-	conn, err := net.DialTimeout("tcp", host, 10*time.Second)
-	if err != nil {
-		Log.Debug("plg_backend_samba::netdial host[%s] err[%s]", host, err.Error())
-		return nil, err
+	if params["host"] == "" {
+		params["host"] = "127.0.0.1"
+	}
+	if c := SambaCache.Get(params); c != nil {
+		out := *c.(*Samba)
+		out.app = app
+		return &out, nil
 	}
 
-	smb.share = make(map[string]*smb2.Share, 0)
-	smb.session, err = (&smb2.Dialer{
-		Initiator: &smb2.NTLMInitiator{
-			User: func() string {
-				if params["username"] == "" {
-					return "Guest"
-				}
-				return params["username"]
-			}(),
-			Password: params["password"],
-			Domain:   params["domain"],
-		},
-	}).Dial(conn)
+	host := fmt.Sprintf("%s:%s", params["host"], params["port"])
+	port, err := strconv.Atoi(params["port"])
 	if err != nil {
+		port = 445
+	}
+	var cred smb2.Credentials = &auth.NTLMCredential{
+		User: func() string {
+			if params["username"] == "" {
+				return "Guest"
+			}
+			return params["username"]
+		}(),
+		Password: params["password"],
+		Domain:   NewString(params["domain"]),
+	}
+	if params["kerberos"] != "" {
+		krb5conf, err := krbconfig.NewFromString(params["kerberos"])
+		if err != nil {
+			Log.Debug("plg_backend_samba::kerberos action=config error=%q", err)
+			return nil, err
+		}
+		this.kerberos = krbclient.NewWithPassword(params["username"], params["domain"], params["password"], krb5conf)
+		if err = this.kerberos.Login(); err != nil {
+			this.kerberos.Destroy()
+			Log.Debug("plg_backend_samba::kerberos action=login error=%q", err)
+			return nil, err
+		}
+		spn := "cifs/" + params["host"]
+		ticket := auth.KerberosTicket{Client: this.kerberos}
+		if params["impersonate"] == "" {
+			ticket.Ticket, ticket.SessionKey, err = this.kerberos.GetServiceTicket(spn)
+		} else {
+			imp, err := this.kerberos.Impersonate(krbtypes.NewPrincipalName(krbnametype.KRB_NT_PRINCIPAL, params["impersonate"]), this.kerberos.Credentials.Realm(), spn)
+			if err != nil {
+				this.kerberos.Destroy()
+				Log.Debug("plg_backend_samba::kerberos action=ticket impersonate=%q error=%q", params["impersonate"], err)
+				return nil, err
+			}
+			ticket.Ticket, ticket.SessionKey = imp.Ticket, imp.SessionKey
+			ticket.Options = []krbspnego.KRB5TokenOption{krbspnego.OnBehalfOf(imp)}
+		}
+		cred = ticket
+	}
+
+	this.app = app
+	this.inflight = &atomic.Int32{}
+	this.share = make(map[string]*smb2.Share, 0)
+	this.session, err = (&smb2.Dialer{
+		Credentials: cred,
+		TransportDialer: smb2.TCPDialer{
+			Port:   port,
+			Dialer: &net.Dialer{Timeout: 10 * time.Second},
+			Tracer: withTracer(host, params["username"]),
+		},
+	}).Dial(this.app.Context, params["host"])
+
+	if err != nil {
+		if this.kerberos != nil {
+			this.kerberos.Destroy()
+		}
 		Log.Debug("plg_backend_samba::smbdial host[%s] err[%s] username[%s] domain[%s]", host, err.Error(), params["username"], params["domain"])
 		return nil, err
 	}
 	if params["share"] == "" {
-		names, err := smb.session.ListSharenames()
+		names, err := this.session.ListShareNames(this.app.Context)
 		if err != nil {
 			Log.Debug("plg_backend_samba::list host[%s] err[%s]", host, err.Error())
 			return nil, err
@@ -97,20 +162,20 @@ func (smb Samba) Init(params map[string]string, app *App) (IBackend, error) {
 			if strings.HasSuffix(name, "$") {
 				continue
 			}
-			if m, err := smb.session.Mount(name); err == nil {
-				smb.share[name] = m
+			if m, err := this.session.Mount(this.app.Context, name); err == nil {
+				this.share[name] = m
 			}
 		}
 	} else {
-		if m, err := smb.session.Mount(params["share"]); err == nil {
-			smb.share[params["share"]] = m
+		if m, err := this.session.Mount(this.app.Context, params["share"]); err == nil {
+			this.share[params["share"]] = m
 		}
 	}
-	SambaCache.Set(params, &smb)
-	return &smb, nil
+	SambaCache.Set(params, &this)
+	return &this, nil
 }
 
-func (smb Samba) LoginForm() Form {
+func (this Samba) LoginForm() Form {
 	return Form{
 		Elmnts: []FormElement{
 			{
@@ -137,7 +202,7 @@ func (smb Samba) LoginForm() Form {
 				Name:        "advanced",
 				Type:        "enable",
 				Placeholder: "Advanced",
-				Target:      []string{"samba_port", "samba_path", "samba_domain", "samba_share"},
+				Target:      []string{"samba_port", "samba_path", "samba_domain", "samba_share", "samba_kerberos", "samba_impersonate"},
 			},
 			{
 				Id:          "samba_path",
@@ -163,14 +228,26 @@ func (smb Samba) LoginForm() Form {
 				Type:        "text",
 				Placeholder: "Share Name",
 			},
+			{
+				Id:          "samba_kerberos",
+				Name:        "kerberos",
+				Type:        "long_text",
+				Placeholder: "[libdefaults]\ndefault_realm = EXAMPLE.COM\ndns_lookup_kdc = true\nforwardable = true",
+			},
+			{
+				Id:          "samba_impersonate",
+				Name:        "impersonate",
+				Type:        "text",
+				Placeholder: "Impersonate User",
+			},
 		},
 	}
 }
 
-func (smb Samba) Ls(path string) ([]os.FileInfo, error) {
+func (this Samba) Ls(path string) ([]os.FileInfo, error) {
 	if path == "/" {
 		f := make([]os.FileInfo, 0)
-		for key, _ := range smb.share {
+		for key, _ := range this.share {
 			f = append(f, File{
 				FName: key,
 				FType: "directory",
@@ -178,110 +255,137 @@ func (smb Samba) Ls(path string) ([]os.FileInfo, error) {
 		}
 		return f, nil
 	}
-	share, path, err := smb.toSambaPath(path)
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return nil, err
 	}
 
-	dir, err := share.Open(path)
+	dir, err := share.Open(this.app.Context, path)
 	if err != nil {
 		return nil, fromSambaErr(err)
 	}
-	defer dir.Close()
+	defer dir.Close(this.app.Context)
 
-	fs, err := dir.Readdir(-1)
+	fs, err := dir.Readdir(this.app.Context, -1)
 	return fs, fromSambaErr(err)
 }
 
-func (smb Samba) Cat(path string) (io.ReadCloser, error) {
-	share, path, err := smb.toSambaPath(path)
+func (this Samba) Meta(path string) Metadata {
+	if path == "/" {
+		return Metadata{
+			CanCreateFile:      NewBool(false),
+			CanCreateDirectory: NewBool(false),
+			CanRename:          NewBool(false),
+			CanMove:            NewBool(false),
+			CanUpload:          NewBool(false),
+			CanDelete:          NewBool(false),
+		}
+	}
+	return Metadata{}
+}
+
+func (this Samba) Stat(path string) (os.FileInfo, error) {
+	if path == "/" {
+		for key, _ := range this.share {
+			return File{
+				FName: key,
+				FType: "directory",
+				FTime: -1,
+				FSize: 0,
+			}, nil
+		}
+		return nil, ErrNotFound
+	}
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return nil, err
 	}
-
-	f, err := share.Open(path)
+	f, err := share.Stat(this.app.Context, path)
 	return f, fromSambaErr(err)
 }
 
-func (smb Samba) Mkdir(path string) error {
-	share, path, err := smb.toSambaPath(path)
+func (this Samba) Cat(path string) (io.ReadCloser, error) {
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return fromSambaErr(share.Mkdir(path, os.ModeDir))
+	f, err := share.Open(this.app.Context, path)
+	if err != nil {
+		return nil, fromSambaErr(err)
+	}
+	return NewReadahead(this.app.Context, f, this.inflight), nil
 }
 
-func (smb Samba) Rm(path string) error {
-	share, path, err := smb.toSambaPath(path)
+func (this Samba) Mkdir(path string) error {
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return err
 	}
-	return fromSambaErr(share.RemoveAll(path))
+	return fromSambaErr(share.Mkdir(this.app.Context, path, os.ModeDir))
 }
 
-func (smb Samba) Mv(from, to string) error {
-	fromShare, fromPath, err := smb.toSambaPath(from)
+func (this Samba) Rm(path string) error {
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return err
 	}
-	toShare, toPath, err := smb.toSambaPath(to)
+	return fromSambaErr(share.RemoveAll(this.app.Context, path))
+}
+
+func (this Samba) Mv(from, to string) error {
+	fromShare, fromPath, err := this.toSambaPath(from)
+	if err != nil {
+		return err
+	}
+	toShare, toPath, err := this.toSambaPath(to)
 	if err != nil {
 		return err
 	}
 	if fromShare != toShare {
 		return ErrNotImplemented
 	}
-	return fromSambaErr(fromShare.Rename(fromPath, toPath))
+	return fromSambaErr(fromShare.Rename(this.app.Context, fromPath, toPath))
 }
 
-func (smb Samba) Save(path string, content io.Reader) error {
-	share, path, err := smb.toSambaPath(path)
+func (this Samba) Save(path string, content io.Reader) error {
+	this.inflight.Add(1)
+	defer this.inflight.Add(-1)
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return err
 	}
-	f, err := share.Create(path)
+	f, err := share.Create(this.app.Context, path)
 	if err != nil {
 		return fromSambaErr(err)
 	}
-	if _, err = io.Copy(f, content); err != nil {
-		f.Close()
+	if _, err = f.ReadFrom(this.app.Context, content); err != nil {
+		f.Close(this.app.Context)
 		return fromSambaErr(err)
 	}
-	return f.Close()
+	return f.Close(this.app.Context)
 }
 
-func (smb Samba) Touch(path string) error {
-	share, path, err := smb.toSambaPath(path)
+func (this Samba) Touch(path string) error {
+	share, path, err := this.toSambaPath(path)
 	if err != nil {
 		return err
 	}
-	f, err := share.Create(path)
+	f, err := share.Create(this.app.Context, path)
 	if err != nil {
 		return fromSambaErr(err)
 	}
-	return fromSambaErr(f.Close())
+	return fromSambaErr(f.Close(this.app.Context))
 }
 
-func (smb Samba) toSambaPath(path string) (*smb2.Share, string, error) {
+func (this Samba) toSambaPath(path string) (*smb2.Share, string, error) {
 	p := strings.Split(strings.Trim(path, "/"), "/")
 	if len(p) == 0 {
 		return nil, "", ErrNotAllowed
 	}
 	sharename := p[0]
 	oPath := strings.TrimLeft(strings.Join(p[1:], "\\"), "\\")
-	if smb.share[sharename] == nil {
+	if this.share[sharename] == nil {
 		return nil, "", ErrNotFound
 	}
-	return smb.share[sharename], oPath, nil
-}
-
-func fromSambaErr(err error) error {
-	switch {
-	case os.IsPermission(err):
-		return ErrPermissionDenied
-	case os.IsNotExist(err):
-		return ErrNotFound
-	default:
-		return err
-	}
+	return this.share[sharename], oPath, nil
 }

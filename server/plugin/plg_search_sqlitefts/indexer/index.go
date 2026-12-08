@@ -23,7 +23,7 @@ type Manager interface {
 	FindBefore(time time.Time) (RowMapper, error)
 	FindNew(maxSize int, toOmit []string) (RowMapper, error)
 
-	FileCreate(f fs.FileInfo, parent string) error
+	FileCreate(f fs.FileInfo, parent string, withUpsert bool) error
 	FileContentUpdate(path string, f io.ReadCloser) error
 	FileMetaUpdate(path string, f fs.FileInfo) error
 
@@ -45,8 +45,11 @@ type sqliteIndex struct {
 }
 
 func (this *sqliteIndex) Init() error {
-	path := GetAbsolutePath(FTS_PATH, "fts_"+this.id+".sql")
-	db, err := sql.Open("sqlite3", path+"?_journal_mode=wal")
+	path := "fts_" + this.id + ".sql"
+	if this.id == "" {
+		path = "fts.sql"
+	}
+	db, err := sql.Open("sqlite3", GetAbsolutePath(FTS_PATH, path)+"?_journal_mode=wal&_pragma=journal_mode(WAL)")
 	if err != nil {
 		Log.Warning("search::init can't open database (%v)", err)
 		return toErr(err)
@@ -85,7 +88,7 @@ func (this *sqliteIndex) Init() error {
 	if queryDB("CREATE TRIGGER IF NOT EXISTS after_file_delete AFTER DELETE ON file BEGIN DELETE FROM file_index WHERE path = old.path; END;"); err != nil {
 		return err
 	}
-	if queryDB("CREATE TRIGGER IF NOT EXISTS after_file_update_path UPDATE OF path ON file BEGIN UPDATE file_index SET path = new.path, filepath = new.filepath, filetype = new.filetype WHERE path = old.path; END;"); err != nil {
+	if queryDB("CREATE TRIGGER IF NOT EXISTS after_file_update_path UPDATE OF path ON file BEGIN UPDATE file_index SET path = new.path, filename = new.filename, filetype = new.filetype WHERE path = old.path; END;"); err != nil {
 		return err
 	}
 	return nil
@@ -96,7 +99,7 @@ func (this sqliteIndex) Change() (Manager, error) {
 	if err != nil {
 		return nil, toErr(err)
 	}
-	return sqliteQueries{tx}, nil
+	return sqliteQueries{tx, this.db}, nil
 }
 
 func (this sqliteIndex) Close() error {
@@ -105,18 +108,26 @@ func (this sqliteIndex) Close() error {
 
 type sqliteQueries struct {
 	tx *sql.Tx
+	db *sql.DB
 }
 
 func (this sqliteQueries) Commit() error {
-	return this.tx.Commit()
+	if err := this.tx.Commit(); err != nil {
+		return toErr(err)
+	}
+	this.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return nil
 }
 
 func (this sqliteQueries) IndexTimeGet(path string) (time.Time, error) {
-	var t string
+	var t sql.NullString
 	if err := this.tx.QueryRow("SELECT indexTime FROM file WHERE path = ?", path).Scan(&t); err != nil {
 		return time.Now(), toErr(err)
 	}
-	tm, err := time.Parse(time.RFC3339, t)
+	if !t.Valid {
+		return time.Time{}, nil
+	}
+	tm, err := time.Parse(time.RFC3339, t.String)
 	if err != nil {
 		return tm, toErr(err)
 	}
@@ -164,14 +175,14 @@ func (this *RowMapper) Close() error {
 	return this.rows.Close()
 }
 
-func (this sqliteQueries) FindNew(maxSize int, toOmit []string) (RowMapper, error) {
-	for i := 0; i < len(toOmit); i++ {
-		toOmit[i] = "'" + strings.TrimSpace(toOmit[i]) + "'"
+func (this sqliteQueries) FindNew(maxSize int, filetypes []string) (RowMapper, error) {
+	for i := 0; i < len(filetypes); i++ {
+		filetypes[i] = "'" + strings.ToLower(strings.TrimSpace(filetypes[i])) + "'"
 	}
 
 	rows, err := this.tx.Query(
 		"SELECT filename, type, path, size FROM file WHERE ("+
-			"  type = 'file' AND size < ? AND filetype IN ("+strings.Join(toOmit, ",")+") AND indexTime IS NULL "+
+			"  type = 'file' AND size < ? AND lower(filetype) IN ("+strings.Join(filetypes, ",")+") AND indexTime IS NULL "+
 			") LIMIT 2",
 		maxSize,
 	)
@@ -202,7 +213,7 @@ func (this sqliteQueries) FindParent(path string) (RowMapper, error) {
 
 func (this sqliteQueries) FileMetaUpdate(path string, f fs.FileInfo) error {
 	_, err := this.tx.Exec(
-		"UPDATE file SET size = ?, modTime = ? indexTime = NULL WHERE path = ?",
+		"UPDATE file SET size = ?, modTime = ?, indexTime = CASE WHEN type = 'file' THEN NULL ELSE indexTime END WHERE path = ?",
 		f.Size(), f.ModTime(), path,
 	)
 	return toErr(err)
@@ -219,34 +230,23 @@ func (this sqliteQueries) FileContentUpdate(path string, reader io.ReadCloser) e
 	return nil
 }
 
-func (this sqliteQueries) FileCreate(f fs.FileInfo, parentPath string) (err error) {
+func (this sqliteQueries) FileCreate(f fs.FileInfo, parentPath string, withUpsert bool) (err error) {
 	name := f.Name()
-	path := filepath.Join(parentPath, f.Name())
+	path := filepath.ToSlash(filepath.Join(parentPath, f.Name()))
 	if f.IsDir() {
-		_, err = this.tx.Exec(
-			"INSERT INTO file(path, parent, filename, type, size, modTime, indexTime) "+
-				"VALUES(?, ?, ?, ?, ?, ?, ?)",
-			path+"/",
-			parentPath,
-			name,
-			"directory",
-			f.Size(),
-			f.ModTime(),
-			time.Now(),
-		)
+		sql := "INSERT INTO file(path, parent, filename, type, size, modTime, indexTime) VALUES(?, ?, ?, ?, ?, ?, ?)"
+		if withUpsert {
+			sql += " ON CONFLICT(path) DO UPDATE SET size=excluded.size, modTime=excluded.modTime" +
+				" WHERE excluded.modTime != file.modTime OR excluded.size != file.size"
+		}
+		_, err = this.tx.Exec(sql, path+"/", parentPath, name, "directory", f.Size(), f.ModTime(), time.Now())
 	} else {
-		_, err = this.tx.Exec(
-			"INSERT INTO file(path, parent, filename, type, size, modTime, indexTime, filetype) "+
-				"VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-			path,
-			parentPath,
-			name,
-			"file",
-			f.Size(),
-			f.ModTime(),
-			nil,
-			strings.TrimPrefix(filepath.Ext(name), "."),
-		)
+		sql := "INSERT INTO file(path, parent, filename, type, size, modTime, indexTime, filetype) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"
+		if withUpsert {
+			sql += " ON CONFLICT(path) DO UPDATE SET size=excluded.size, modTime=excluded.modTime, indexTime=NULL" +
+				" WHERE excluded.modTime != file.modTime OR excluded.size != file.size"
+		}
+		_, err = this.tx.Exec(sql, path, parentPath, name, "file", f.Size(), f.ModTime(), nil, strings.TrimPrefix(filepath.Ext(name), "."))
 	}
 	return toErr(err)
 }
