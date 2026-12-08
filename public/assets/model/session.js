@@ -21,9 +21,13 @@ export function createSession(authenticationRequest) {
         url: withShare("api/session"),
         body: authenticationRequest,
         responseType: "json",
-    }).pipe(rxjs.tap(({ responseHeaders }) => {
-        if (responseHeaders.bearer) window.BEARER_TOKEN = responseHeaders.bearer; // see ctrl_boot_frontoffice.js -> setup_iframe
-    }));
+    }).pipe(
+        rxjs.tap(({ responseHeaders }) => {
+            if (responseHeaders.bearer) window.BEARER_TOKEN = responseHeaders.bearer; // see ctrl_boot_frontoffice.js -> setup_iframe
+        }),
+        rxjs.tap(() => window.dispatchEvent(new Event("sessionchange"))),
+        rxjs.map(({ responseJSON }) => responseJSON.result),
+    );
 }
 
 export function deleteSession() {
@@ -32,6 +36,7 @@ export function deleteSession() {
         method: "DELETE"
     }).pipe(rxjs.tap(() => {
         delete window.BEARER_TOKEN;
+        window.dispatchEvent(new Event("sessionchange"));
     }));
 }
 

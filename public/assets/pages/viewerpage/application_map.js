@@ -1,6 +1,6 @@
 import { createElement, nop } from "../../lib/skeleton/index.js";
 import rxjs, { effect } from "../../lib/rx.js";
-import { qs } from "../../lib/dom.js";
+import { qs, safe } from "../../lib/dom.js";
 import ajax from "../../lib/ajax.js";
 import { load as loadPlugin } from "../../model/plugin.js";
 import { loadCSS, loadJS } from "../../helpers/loader.js";
@@ -17,16 +17,15 @@ class IMap {
 export default async function(render, { mime, getDownloadUrl = nop, getFilename = nop, acl$ = rxjs.EMPTY }) {
     const $page = createElement(`
         <div class="component_map">
-            <component-menubar filename="${getFilename() || ""}"></component-menubar>
+            <component-menubar filename="${safe(getFilename())}"></component-menubar>
             <div id="map"></div>
         </div>
     `);
     render($page);
     const $menubar = renderMenubar(
         qs($page, "component-menubar"),
-        buttonDownload(getFilename(), getDownloadUrl()),
+        buttonDownload(getDownloadUrl()),
     );
-
     const map = window.L.map("map");
     const removeLoader = createLoader(qs($page, "#map"));
     await effect(ajax({ url: getDownloadUrl(), responseType: "arraybuffer" }).pipe(
@@ -40,8 +39,8 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
                 catch (err) { componentDownloader(render, { mime, acl$, getFilename, getDownloadUrl }); }
                 return rxjs.EMPTY;
             }
-            const mapImpl = new (await loader(IMap))(response, {
-                map, $page, $menubar, L: window.L,
+            const mapImpl = new (await loader(IMap, { mime, getDownloadUrl, getFilename, $menubar }))(response, {
+                map, $page, L: window.L,
             });
             loadGeoJSON(map, await mapImpl.toGeoJSON());
         }),
@@ -51,11 +50,11 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
 }
 
 export async function init($root) {
-    const priors = ($root && [
+    const priors = $root ? [
         $root.classList.add("component_page_viewerpage"),
         loadCSS(import.meta.url, "./component_menubar.css"),
         loadCSS(import.meta.url, "../ctrl_viewerpage.css"),
-    ]);
+    ] : [];
     await Promise.all([
         loadJS(import.meta.url, "../../lib/vendor/leaflet/leaflet.js"),
         loadCSS(import.meta.url, "../../lib/vendor/leaflet/leaflet.css"),
@@ -90,16 +89,21 @@ function loadGeoJSON(map, content) {
             if (n > 10000) return;
             const { group = "global", ...props } = feature.properties || {};
             const featureObject = (function() {
-                if (props["name"]) shape = shape.bindPopup(props["name"]);
+                if (props["name"]) shape = shape.bindPopup(safe(props["name"]));
                 switch (props["popup::type"]) {
                 case "text":
-                    shape = shape.bindPopup(props["popup::content"]);
+                    shape = shape.bindPopup(safe(props["popup::content"]));
                     break;
                 case "html":
                     shape = shape.bindPopup((function() {
+                        const $tpl = document.createElement("template");
+                        $tpl.innerHTML = props["popup::content"];
+                        $tpl.content.querySelectorAll("*").forEach(($el) => {
+                            if (/^(SCRIPT|IFRAME|OBJECT|EMBED|STYLE|LINK|META|TEMPLATE)$/.test($el.tagName)) return $el.remove();
+                            $el.getAttributeNames().forEach((name) => $el.removeAttribute(name));
+                        });
                         const $richLabel = window.L.DomUtil.create("div", "");
-                        $richLabel.innerHTML = props["popup::content"];
-                        if ($richLabel.querySelector("script")) $richLabel.innerHTML = `__BLOCKED_CONTENT__`;
+                        $richLabel.appendChild($tpl.content);
                         return $richLabel;
                     })(), {
                         className: "leaflet-measure-resultpopup",

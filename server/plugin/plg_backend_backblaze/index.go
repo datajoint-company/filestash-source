@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,6 +28,7 @@ type Backblaze struct {
 	AccountId   string `json:"accountId"`
 	Token       string `json:"authorizationToken"`
 	Status      int    `json:"status"`
+	client      *http.Client
 }
 
 type BackblazeError struct {
@@ -44,6 +44,7 @@ func init() {
 
 func (this Backblaze) Init(params map[string]string, app *App) (IBackend, error) {
 	this.params = params
+	this.client = HTTPClient(WithTrace("backblaze"))
 
 	// By default backblaze required quite a few API calls to just find the data that's under a given bucket
 	// This would result in a slow application hence we are caching everyting that's in the hot path
@@ -56,7 +57,7 @@ func (this Backblaze) Init(params map[string]string, app *App) (IBackend, error)
 	if err != nil {
 		return nil, err
 	}
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return nil, err
@@ -79,7 +80,7 @@ func (this Backblaze) Init(params map[string]string, app *App) (IBackend, error)
 	if err != nil {
 		return nil, err
 	}
-	body, err = ioutil.ReadAll(res.Body)
+	body, err = io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return nil, err
@@ -153,7 +154,7 @@ func (this Backblaze) Ls(path string) ([]os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return nil, err
@@ -198,6 +199,10 @@ func (this Backblaze) Cat(path string) (io.ReadCloser, error) {
 	return res.Body, nil
 }
 
+func (this Backblaze) Stat(path string) (os.FileInfo, error) {
+	return nil, ErrNotImplemented
+}
+
 func (this Backblaze) Mkdir(path string) error {
 	p := this.path(path)
 
@@ -222,7 +227,7 @@ func (this Backblaze) Mkdir(path string) error {
 		if err != nil {
 			return err
 		}
-		body, err := ioutil.ReadAll(res.Body)
+		body, err := io.ReadAll(res.Body)
 		res.Body.Close()
 		if err != nil {
 			return err
@@ -260,7 +265,7 @@ func (this Backblaze) Rm(path string) error {
 		if err != nil {
 			return err
 		}
-		body, err := ioutil.ReadAll(res.Body)
+		body, err := io.ReadAll(res.Body)
 		res.Body.Close()
 		if err != nil {
 			return err
@@ -289,7 +294,7 @@ func (this Backblaze) Rm(path string) error {
 	if err != nil {
 		return err
 	}
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return err
@@ -317,7 +322,7 @@ func (this Backblaze) Rm(path string) error {
 		if err != nil {
 			return err
 		}
-		if body, err = ioutil.ReadAll(res.Body); err != nil {
+		if body, err = io.ReadAll(res.Body); err != nil {
 			return err
 		}
 		res.Body.Close()
@@ -349,7 +354,7 @@ func (this Backblaze) Touch(path string) error {
 	if err != nil {
 		return err
 	}
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return err
@@ -378,7 +383,7 @@ func (this Backblaze) Touch(path string) error {
 	if err != nil {
 		return err
 	}
-	body, err = ioutil.ReadAll(res.Body)
+	body, err = io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return err
@@ -406,7 +411,7 @@ func (this Backblaze) Save(path string, file io.Reader) error {
 	if err != nil {
 		return err
 	}
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return err
@@ -468,7 +473,7 @@ func (this Backblaze) Save(path string, file io.Reader) error {
 	if err != nil {
 		return err
 	}
-	body, err = ioutil.ReadAll(res.Body)
+	body, err = io.ReadAll(res.Body)
 	res.Body.Close()
 	if err != nil {
 		return err
@@ -516,7 +521,6 @@ func (this Backblaze) request(method string, url string, body io.Reader, fn func
 	}
 	req.Header.Set("User-Agent", "Filestash "+APP_VERSION+"."+BUILD_DATE)
 	req.Header.Set("Accept", "application/json")
-	//req.Header.Set("X-Bz-Test-Mode", "force_cap_exceeded")
 	if fn != nil {
 		fn(req)
 	}
@@ -524,7 +528,7 @@ func (this Backblaze) request(method string, url string, body io.Reader, fn func
 		defer req.Body.Close()
 	}
 
-	res, err := HTTPClient.Do(req)
+	res, err := this.client.Do(req)
 	if err != nil {
 		return res, err
 	}

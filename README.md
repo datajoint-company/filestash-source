@@ -1,105 +1,177 @@
 ![screenshot](https://raw.githubusercontent.com/mickael-kerjean/filestash_images/master/.assets/photo.jpg)
 
-<p align="center">
-    <a href="https://github.com/mickael-kerjean/contributors" alt="Contributors">
-        <img src="https://img.shields.io/github/contributors/mickael-kerjean/filestash" style="max-width:100%;">
-    </a>
-    <a href="https://hub.docker.com/r/machines/filestash" alt="Docker Hub">
-        <img src="https://img.shields.io/docker/pulls/machines/filestash" style="max-width:100%;">
-    </a>
-    <a href="https://kiwiirc.com/nextclient/#irc://irc.libera.chat/#filestash?nick=guest??" alt="Chat on IRC">
-        <img src="https://img.shields.io/badge/IRC-%23filestash-brightgreen.svg" style="max-width:100%;">
-    </a>
+# What is this?
+
+<p>
+     Actively developed since 2017, Filestash started its life as a Dropbox-like file manager that speaks every storage protocol: <a href="https://www.filestash.app/ssh-file-transfer.html">SFTP</a>, <a href="https://www.filestash.app/s3-browser.html">S3</a>, <a href="https://www.filestash.app/smb-client.html">SMB</a>, <a href="https://www.filestash.app/webdav-client.html">WebDAV</a>, IPFS, <a href="https://www.filestash.app/ftp-client.html">FTP</a>, NFS, and <a href="https://www.filestash.app/docs/plugin/#storage">everything else</a> <sub>(probably the oddest <a href="https://demo.filestash.app/login?type=webdav&url=https://webdav.filestash.app/&next=/view/Documents/office.docx">Babel fish</a> in the Universe)</sub>
 </p>
 
-<p align="center">
-    A Dropbox-like file manager that let you manage your data anywhere it is located:<br>
-    <a href="https://www.filestash.app/ftp-client.html">FTP</a> • FTPS • <a href="https://www.filestash.app/ssh-file-transfer.html">SFTP</a> • <a href="https://www.filestash.app/webdav-client.html">WebDAV</a> • Git • <a href="https://www.filestash.app/s3-browser.html">S3</a> • NFS • <a href="https://www.filestash.app/smb-client.html">SMB</a> • Artifactory • <a href="https://www.filestash.app/ldap-browser.html">LDAP</a> • Mysql <br>
-       Storj • CardDAV • CalDAV • Backblaze B2 • <a href="https://www.filestash.app/s3-browser.html">Minio</a> <br>
-               Dropbox • Google Drive
-</p>
-<p align="center">
-    <a href="http://demo.filestash.app">
-      <img src="https://raw.githubusercontent.com/mickael-kerjean/filestash_images/master/.assets/button_demo.png" alt="demo button" />
-    </a>
+<p>
+    It grew into what we want to be the world's best file management platform. The world has enough silos to lock your data in. What is missing is the tooling to give those existing silos the Dropbox++ treatment with:
 </p>
 
-# Features
-- Manage your files from a browser
-- Authentication middleware to connect to various source of user
-- Flexible Share mechanism
-- Chromecast support for images, music, and videos
-- Video player
-- Video transcoding (mov, mkv, avi, mpeg, and more)
-- Image viewer
-- Image transcoding (raw images from Nikon, Canon, and more)
-- Photo management
-- Audio player
-- Shared links are full fledge network drive
-- Office documents (docx, xlsx and more)
-- Full org mode client ([documentation](https://www.filestash.app/2018/05/31/release-note-v0.1/))
-- User friendly
-- Mobile friendly
-- Customisable
-- Plugins
-- Super fast
-- Upload files and folders
-- Download as zip
-- Multiple cloud providers and protocols, easily extensible
-- Nyan cat loader
-- Emacs, VIM or Sublime keybindings `;)`
-- Pluggable Search (default is recursive search)
-- .. and many more
+<ol>
+    <li><strong>Web client</strong> <i>(the file manager available from your browser)</i>: <a href="https://www.filestash.app/docs/install-and-upgrade/#configuration">documentation</a> / <a href="https://www.filestash.app/img/screenshots/feature1.png">screenshot</a> / <a href="https://demo.filestash.app">demo</a></li>
+    <li><strong>Native client for humans</strong> <i>(the folder that syncs across your devices)</i>: <a href="https://github.com/mickael-kerjean/fdrive">repo</a> / screenshots for <a href="https://downloads.filestash.app/img/app-filestash-www-img-screenshots-fdrive-mac.png">mac</a>, <a href="https://downloads.filestash.app/img/app-filestash-www-img-screenshots-fdrive-windows.png">windows</a>, <a href="https://downloads.filestash.app/img/app-filestash-www-img-screenshots-fdrive-linux.png">linux</a>, <a href="https://downloads.filestash.app/img/app-filestash-www-img-screenshots-fdrive-android.png">android</a></li>
+    <li><strong>Native client for agents</strong> <i>(A shared folder that syncs for your agents)</i>: <a href="https://www.filestash.app/agents/">documentation</a> / <a href="https://www.filestash.app/docs/guide/agents.html#example">demo</a> </li>
+    <li><strong>Gateways</strong> <i>(to expose your data over any protocol)</i>: <a href="https://www.filestash.app/docs/guide/sftp-gateway.html#working-example">showcase</a> </li>
+</ol>
 
-# Developer Documentation
+<p>
+    The philosophy that guides this project is: "anything that's not a fundamental truth of the universe lives in a plugin". That keeps the core lean and fast, and the opinions replaceable, so when your requirements get deep or weird, the answer is a plugin.
+</p>
 
-## Local Build
+# Key Features
 
-```console
-❯ npm --version
-10.2.3
-❯ go version
-go version go1.23.2 linux/amd64
-❯ webpack --version
+<ul>
+    <li><a href="#plugins">Plugin Driven Architecture</a>: everything that matters is a plugin, browse the <a href="https://www.filestash.app/docs/plugin/">ecosystem</a> or <a href="https://www.filestash.app/docs/guide/plugin-development.html?origin=github">build your own</a>. With this approach, you get exactly what you need without overhead and bloat.</li>
+    <li>Universal Access: the web client is just one way to access your data (albeit an awesome one, handcrafted in vanilla JS). <a href="https://www.filestash.app/docs/api/#api">APIs</a> and <a href="https://www.filestash.app/docs/guide/storage-gateway.html?origin=github">Gateways</a> let you also expose your data over protocols like <a href="https://www.filestash.app/docs/guide/sftp-gateway.html?origin=github">SFTP</a>, S3, FTP, WebDAV, <a href="https://www.filestash.app/docs/guide/mcp-gateway.html?origin=github">MCP</a>, and AS2.</li>
+    <li><a href="https://www.filestash.app/docs/plugin/#storage">Integrations</a>: our explicit goal is to support 100% of storage and authentication technologies on the market. Beyond your usual options, you can go much further, like a <a href="https://www.filestash.app/docs/guide/virtual-filesystem.html?origin=github">virtual filesystem</a> delegating authentication to your <a href="https://github.com/mickael-kerjean/filestash/tree/master/server/plugin/plg_authenticate_wordpress">WordPress site</a> and using its roles to drive <a href="https://www.filestash.app/docs/guide/authorization.html#option-2-rbac">RBAC authorization</a>.</li>
+    <li><a href="https://www.filestash.app/docs/guide/workflow-engine.html">Workflow Engine</a>: automate anything that happens to your files by chaining actions on events, from simple notifications via Slack or email to full on MFT pipelines and everything in between.</li>
+    <li>File Apps: use any of the existing apps or <a href="https://www.filestash.app/docs/guide/plugin-development.html#xdg-open-plugins-in-depth">build your own</a>, from astronomy to embroidery and everything in between like:
+        <ul>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_photography.zip">photography</a>: heif, nef, raf, <a href="https://www.filestash.app/tools/tiff-viewer.html">tiff</a>, raw, arw, sr2, srf, nrw, cr2, crw, x3f, pef, rw2, orf, mrw, mdc, mef, mos, dcr, kdc, 3fr, erf and srw</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_photography.zip">astronomy</a>: <a href="https://www.filestash.app/tools/fits-viewer.html">fits</a>, <a href="https://www.filestash.app/tools/xisf-viewer.html">xisf</a></li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_science.zip">science</a>: with latex, plantuml & pandoc compilers</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_musician.zip">music</a>: mid, midi, gp4 and gp5</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_gis.zip">GIS</a>: <a href="https://www.filestash.app/tools/geojson-viewer.html">geojson</a>, <a href="https://www.filestash.app/tools/shp-viewer.html">shp</a>, gpx, wms and <a href="https://www.filestash.app/tools/dbf-viewer.html">dbf</a></li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_engineering.zip">data engineering</a>: <a href="https://www.filestash.app/tools/parquet-viewer.html">parquet</a>, <a href="https://www.filestash.app/tools/arrow-viewer.html">arrow</a>, <a href="https://www.filestash.app/tools/feather-viewer.html">feather</a>, <a href="https://www.filestash.app/tools/avro-viewer.html">avro</a>, <a href="https://www.filestash.app/tools/orc-viewer.html">orc</a>, <a href="https://www.filestash.app/tools/hdf5-viewer.html">hdf5</a>, <a href="https://www.filestash.app/tools/hdf5-viewer.html">h5</a>, <a href="https://www.filestash.app/tools/netcdf-viewer.html">netcdf</a>, <a href="https://www.filestash.app/tools/netcdf-viewer.html">nc</a>, rds, rda and rdata</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_dev.zip">dev</a>: a, so, o, dylib, dll, tar, tgz, zip, har, cap, pcap, pcapng and <a href="https://www.filestash.app/tools/sqlite-viewer.html">sqlite</a></li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_creative.zip">creative work</a>: svg, <a href="https://www.filestash.app/tools/psd-viewer.html">psd</a>, ai, <a href="https://www.filestash.app/tools/sketch-viewer.html">sketch</a>, <a href="https://www.filestash.app/tools/cdr-viewer.html">cdr</a>, woff, woff2, ttf, otf, eot, exr, tga, pgm, ppm, dds, ktx, dpx, pcx, xpm, pnm, xbm, aai, xwd, cin, pbm, pcd, sgi, wbmp and rgb</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_biomed.zip">biomedical</a>: dicom, sam, bam, cif, pdb, xyz, sdf, mol, mol2 and mmtf</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_autodesk.zip">autodesk</a>: <a href="https://www.filestash.app/tools/dwg-viewer.html">dwg</a> and <a href="https://www.filestash.app/tools/dxf-viewer.html">dxf</a></li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_adobe.zip">adobe</a>: <a href="https://www.filestash.app/tools/psd-viewer.html">psd</a>, ai, <a href="https://www.filestash.app/tools/xd-viewer.html">xd</a>, <a href="https://www.filestash.app/tools/dng-viewer.html">dng</a>, <a href="https://www.filestash.app/tools/eps-viewer.html">postscript</a>, aco, ase, swf</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_3d.zip">3d</a>: fbx, gltf, obj, stl, step, mesh, ifc, dae</li>
+            <li><a href="https://demo.filestash.app/assets/plugin/application_embroidery.zip">embroidery</a>: dgt, dst, dsb, dsz, edr, exp, 10o, col, hus, inf, jef, ksm, pcm, pcs, pes, sew, shv, sst, tap, u01, vip, vp3 and xxx</li>
+            <li><a href="https://github.com/mickael-kerjean/filestash/tree/master/server/plugin/plg_widget_pgp">e2e</a>: pgp, gpg</li>
+        </ul>
+    </li>
+    <li>Themes: <br>
+        <img src="https://www.filestash.app/img/screenshots/theme_github.png" height="150" />
+        <img src="https://www.filestash.app/img/screenshots/theme_apple.png" height="150" />
+        <img src="https://www.filestash.app/img/screenshots/theme_dropbox.png" height="150" />
+        <img src="https://www.filestash.app/img/screenshots/theme_ibm.png" height="150" />
+    </li>
+    <li>AI features for <a href="https://www.filestash.app/docs/guide/search.html">search</a>, <a href="https://www.filestash.app/features/smart-folder.html">smart folders</a> and OCRs.</li>
+    <li>... and much <sub>much <sub>more (versioning, audit, public site, antivirus, quota, chat, chromecast support, on demand video transcoding, mounting shared links as network drive, ...)</sub></sub> As a rule of thumb, if your problem involves files, we either already <a href="https://www.filestash.app/docs/plugin/">have a plugin</a> for it or can make a plugin for it</li>
+</ul>
 
-  System:
-    OS: Linux 6.2 Ubuntu 23.04 23.04 (Lunar Lobster)
-    CPU: (4) x64 Intel(R) Core(TM) i7-7600U CPU @ 2.80GHz
-    Memory: 9.54 GB / 15.36 GB
-  Binaries:
-    Node: 18.19.0 - ~/.nvm/versions/node/v18.19.0/bin/node
-    npm: 10.2.3 - ~/.nvm/versions/node/v18.19.0/bin/npm
-  Browsers:
-    Chrome: 127.0.6533.72
-  Packages:
-    babel-loader: ^7.1.5 => 7.1.5
-    compression-webpack-plugin: ^1.1.11 => 1.1.12
-    copy-webpack-plugin: ^4.5.2 => 4.6.0
-    css-loader: ^0.28.10 => 0.28.11
-    html-loader: ^0.4.5 => 0.4.5
-    html-webpack-plugin: ^5.5.3 => 5.6.0
-    little-loader: ^0.2.0 => 0.2.0
-    sass-loader: ^7.2.0 => 7.3.1
-    style-loader: ^0.20.2 => 0.20.3
-    uglifyjs-webpack-plugin: ^1.2.5 => 1.3.0
-    url-loader: ^0.6.2 => 0.6.2
-    webpack: ^5.87.0 => 5.95.0
-    webpack-bundle-analyzer: ^3.3.2 => 3.9.0
-    webpack-cli: ^5.1.4 => 5.1.4
-    worker-loader: ^2.0.0 => 2.0.0
+# Plugins
+
+**Malleability** isn't an afterthought, it's the whole architecture:
+
+> anything that's not a fundamental truth of the universe lives in a plugin
+
+Taken literally, the "truths of the universe" are a set of [core interfaces](https://github.com/mickael-kerjean/filestash/tree/master/server/pkg/core), one for every key component of Filestash, and they're yours to implement (storage, authentication, authorisation, search, thumbnailing, apps, middleware, frontend changes, ...)
+
+The oldest one is the storage interface, the one at work whenever you connect to a storage:
+
+```go
+type IBackend interface {
+	Ls(path string) ([]os.FileInfo, error)
+	Stat(path string) (os.FileInfo, error)
+	Cat(path string) (io.ReadCloser, error)
+	Mkdir(path string) error
+	Rm(path string) error
+	Mv(from string, to string) error
+	Save(path string, file io.Reader) error
+	Touch(path string) error
+}
 ```
 
-```bash
-sudo apt-get install ffmpeg libwebp-dev libheif-dev libjpeg-dev libpng-dev
-npm install --legacy-peer-deps
-make build_frontend
-make build_init
-go build tidy
-make build_backend
-make -B debug
+Historically, plugins were made in Go and [compiled in](https://www.filestash.app/docs/guide/plugin-development.html#compiled-plugin). Today there's a second path: [runtime plugins](https://www.filestash.app/docs/guide/plugin-development.html#runtime-plugins), a zip you drop in the plugins folder. The zip can reshape the frontend and it can carry wasm implementing the very same core interfaces. That wasm runs in a VM with tight control on permissions: no declared network host, no way to phone home. Installing a plugin doesn't mean trusting it with everything.
 
-# Optional: set s3_oidc defaults, can override at
-# localhost:8334/admin/settings
+For example:
+```rust
+use filestash::*;
+
+#[derive(Default)]
+pub struct Plugin;
+
+impl Authorisation for Plugin {
+    fn ls(&self, _ctx: &Context, path: &str) -> Decision {
+        self.check(path)
+    }
+    fn cat(&self, _ctx: &Context, path: &str) -> Decision { ... }
+    fn stat(&self, _ctx: &Context, path: &str) -> Decision { ... }
+}
+
+impl Plugin {
+    fn check(&self, path: &str) -> Decision {
+        if path.split("/").any(|segment| segment == "top_secret") {
+            log::warn!("[TOPSECRET] access denied: beware of the leopard");
+            return Decision::Deny;
+        }
+        Decision::Allow
+    }
+}
+
+register!(Plugin: Authorisation);
+```
+These few lines give you a readonly view of your data where every folder named "top_secret" is off limits. For more examples, browse the [plugin folder](https://github.com/mickael-kerjean/filestash/tree/master/server/plugin), [the runtime plugin cookbook](https://github.com/mickael-kerjean/filestash/tree/master/server/plugin/plg_runtime_cookbook), and [the plugin marketplace](https://www.filestash.app/docs/plugin).
+
+And to be clear, code is the power-user path, there are [no code options](https://www.filestash.app/docs/guide/authorization.html)
+
+# Getting Started
+
+<details><summary>Standard installation procedure</summary><a href="https://www.filestash.app/docs/?origin=github">the guide</a>, <a href="https://www.filestash.app/docs/plugin/?origin=github">plugin inventory</a></details>
+
+<details><summary>Engineering manual</summary><a href="https://www.filestash.app/docs/guide/plugin-development.html">create your own plugins</a>, <a href="https://www.filestash.app/2026/09/10/rust-runtime-plugin/">rust plugins</a>, <a href="https://github.com/mickael-kerjean/filestash/tree/master/server/plugin/plg_runtime_cookbook">runtime plugin cookbook</a>, <a href="https://github.com/mickael-kerjean/filestash/tree/master/server/plugin">plugin collection</a></details>
+
+<details><summary>🐟 Mostly harmless ROT13 transmission intercepted</summary><a href="https://en.wikipedia.org/wiki/ROT13">Svaq gur Onory svfu</a></details>
+
+# DataJoint fork: developer documentation
+
+This is DataJoint's modified Filestash (see [NOTICE.md](NOTICE.md)). It adds the `s3_oidc`
+backend, settings read from the environment, and a few Files-tab features listed below.
+
+## Local build
+
+The image builds from this checkout (Go 1.27). Pass `BUILD_REF`: without it the build reads
+the commit from git, and stops if neither gives one.
+
+```bash
+docker build -f docker/Dockerfile.debug --build-arg BUILD_REF=$(git rev-parse HEAD) -t filestash:local .
+docker run --rm -p 8334:8334 --env-file example.env filestash:local
+```
+
+The server listens on HTTPS with a self-signed certificate (`plg_starter_https`). API calls
+need the header `X-Requested-With: XmlHttpRequest`, which any client can send. `FS_API_ENABLE`
+covers only requests without a session cookie: it does not stop a signed-in browser, or anyone
+holding its cookie, from calling the API. `example.env` lists every `FS_*` setting with an
+example value.
+
+## Local S3 store
+
+`docker/docker-compose.yml` has a SeaweedFS service under the `local` profile, with one
+key pair in `docker/seaweedfs/s3.json` (`devaccesskey` / `devsecretkey`):
+
+```bash
+BUILD_REF=$(git rev-parse HEAD) docker compose -f docker/docker-compose.yml --profile local up -d --build s3 app
+docker run --rm --network docker_default -e AWS_ACCESS_KEY_ID=devaccesskey -e AWS_SECRET_ACCESS_KEY=devsecretkey \
+  -e AWS_DEFAULT_REGION=us-east-1 amazon/aws-cli --endpoint-url http://s3:8333 s3 mb s3://demo
+```
+
+Then sign in with the plain `s3` backend: endpoint `http://s3:8333` and the keys above. Without
+a role, the session shows no write controls. To test uploads and deletes, also pass a role
+ending in `_researcher`, which only drives the controls (the keys decide what S3 allows):
+
+```bash
+curl -k -c cookies -H 'X-Requested-With: XmlHttpRequest' -H 'Content-Type: application/json' \
+  -d '{"type":"s3","endpoint":"http://s3:8333","access_key_id":"devaccesskey","secret_access_key":"devsecretkey","session_role_arn":"arn:aws:iam::000000000000:role/local_researcher","path":"/demo/"}' \
+  https://localhost:8334/api/session
+```
+
+`path` makes the bucket the root of the connection, as `s3_oidc` does with the project
+folder: the upload notice only fires for `inbox/` at that root. The same works as a link:
+`https://localhost:8334/login#type=s3&endpoint=http://s3:8333&access_key_id=devaccesskey&secret_access_key=devsecretkey&session_role_arn=arn:aws:iam::000000000000:role/local_researcher&path=/demo/`
+
+`s3_oidc` needs Keycloak and AWS STS, so it is not part of this local stack.
+
+## Settings from the environment
+
+```bash
+# s3_oidc defaults; the Admin Console can override them
 export FS_S3_OIDC_CLIENT_ID='works'
 export FS_S3_OIDC_CLIENT_SECRET='xxx'
 export FS_S3_OIDC_CLIENT_AUD='workss3'
@@ -110,96 +182,59 @@ export FS_S3_OIDC_DEFAULT_REGION='us-east-2'
 export FS_S3_OIDC_SUPPORT_GROUP='datajoint'
 export FS_S3_OIDC_STS_DURATION=3600
 export FS_IFRAME_OVERRIDE='https://portal.example.org'
-# Injected as /custom.css on both frontends; keeps UI tweaks in deployment config
+# Served as /custom.css
 export FS_CUSTOM_CSS=''
-# Files-tab UX: a visible upload control, feedback after upload, list over grid
 export FS_UPLOAD_BUTTON='true'
 export FS_REFRESH_AFTER_UPLOAD='true'
 export FS_FILEPAGE_DEFAULT_VIEW='list'
-# Chunked uploads (MB; 0 = off), sort order, zip timeout (s), shared links.
-# Chunking is read only by the canary frontend, so it has no effect while CANARY
-# is unset, and resume-after-blip is unverified on canary too -- left at 0.
 export FS_UPLOAD_CHUNK_SIZE='0'
 export FS_FILEPAGE_DEFAULT_SORT='date'
 export FS_ZIP_TIMEOUT='600'
 export FS_SHARE_ENABLE='false'
-export APPLICATION_URL=''
+# Banner shown when an upload into inbox/ finishes, until the user closes it (empty: none)
+export FS_UPLOAD_NOTICE='Your upload is complete. It may take 2–3 minutes for the pipeline to begin data processing.'
+# Drop box shown in every folder the user can upload to (empty: none)
+export FS_UPLOAD_DROPZONE='Drag and drop your files or folders here to upload them.'
+# Shown instead, outside inbox/, where the user cannot upload (empty: none)
+export FS_UPLOAD_DROPZONE_OUTSIDE='To upload data, open the inbox folder and drag and drop your files or folders there.'
+# Where this version's source is published, linked from /about (AGPL-3.0 section 13)
+export FS_SOURCE_URL='https://github.com/datajoint-company/filestash-source/tree/datajoint-<version>'
+# Off unless set: the /api/session/token page, which shows the session token to copy into a sync client
+export FS_SESSION_TOKEN_ENABLE='false'
+# Off unless set: an s3 session without keys uses the server's own AWS identity (env, instance or pod role)
+export FS_S3_AMBIENT_CREDENTIALS='false'
+# Off unless set: upstream's workflows (triggers on file events; actions can send email or call URLs)
+export FS_WORKFLOW_ENABLE='false'
 ```
 
+An `FS_*` variable sets a setting's **default**, not its value. A value saved through the
+Admin Console is stored separately and wins. In the Kubernetes deployment the state directory
+is not persisted, so a console edit is lost on restart: keep settings in deployment config.
 
-`FS_CUSTOM_CSS` is served as `/custom.css` on both frontends, so per-deployment UI
-tweaks live in deployment config rather than in the Admin Console (whose state
-directory a kubernetes deployment does not persist). A worked example:
+## Files-tab features
 
-```css
-/* Quick Access is not wanted here; hiding the component also removes its
-   "Frequently access folders will be shown here" placeholder and the 145px
-   it reserves at the top of every root listing. */
-.component_frequently-access { display: none; }
+- **Drop box** (`FS_UPLOAD_DROPZONE`), a **pointer to `inbox/`** where the user cannot upload
+  (`FS_UPLOAD_DROPZONE_OUTSIDE`), and **upload notice** (`FS_UPLOAD_NOTICE`, only for
+  uploads into `inbox/` at the root of the connection, shown once the upload finishes, until the user closes it or reloads the page).
+- **Write controls follow the project IAM** (`s3` sessions from `s3_oidc`): upload, create, rename, move
+  and delete only under the project's `inbox/` and `outbox/`; researchers get no delete, rename or move.
+  The project is read from the session's role and bucket (`<org>_<project>_<tier>` owns `/<bucket>/<org>_<project>/`).
+- **Copy path** and **delete** icons on each row. Delete is hidden where the backend reports
+  `can_delete: false` (guest roles).
+- **Folder count:** the current folder in the tree shows the number of files under it,
+  subfolders included, and their total size (`/api/files/count`). Parent folders are not counted.
+  Inside an S3 bucket this is one paginated listing, unless an authorization hook may refuse a
+  subfolder; otherwise the folders are walked, checking each one. The count stops at 10,000 files,
+  or at 1,000 folder listings, and then shows "10,000+". A folder the storage refuses answers 403.
 
-/* A permanent drop zone. filestash's own (.component_filezone) is rendered
-   behind `NgIf cond={fileIsOver}`, so it does not exist in the DOM until a
-   drag is already under way and cannot be made static from CSS. What makes a
-   static one work is that connectDropFile() wraps .component_filesystem, so
-   the whole file area is the drop target and a box drawn inside it is
-   genuinely droppable. Anchored on .component_container to inherit the file
-   list's width rather than bleeding to the viewport edges. */
-.component_filesystem.is_folder > .component_container::before {
-    content: "Drag and drop your folder here to upload it with everything inside — or use CREATE NEW FOLDER above, open it, and drop your files in.";
-    display: block; margin: 14px auto 10px; max-width: 620px; padding: 25px 20px;
-    border: 2px dashed; border-radius: 6px; text-align: center; font-weight: bold;
-    font-size: .88em; line-height: 1.6; opacity: .6;
-}
-/* Mid-drag filestash renders .component_filezone in the same place; drop ours
-   then so the two never stack. */
-.component_filesystem.is_folder > .component_container:has(.component_filezone)::before {
-    display: none;
-}
+## Signing in from a URL
 
-/* Relabel the create controls. The stock rule
-   `.component_submenu .component_container .menubar>span` sets font-size 12px
-   and letter-spacing .06em, so it must be matched on specificity or the
-   original text node survives and the replacement merely appends to it. The
-   label is a bare text node with no element children, so zeroing the font
-   collapses it and ::after carries the replacement. */
-.component_submenu .component_container .menubar > span.button-new-file,
-.component_submenu .component_container .menubar > span.button-new-folder {
-    font-size: 0; letter-spacing: 0;
-}
-.component_submenu .component_container .menubar > span.button-new-file::after {
-    content: "Create new file"; font-size: 12px; letter-spacing: .06em;
-}
-.component_submenu .component_container .menubar > span.button-new-folder::after {
-    content: "Create new folder"; font-size: 12px; letter-spacing: .06em;
-}
-```
-
-These selectors target the legacy frontend, the one served while `CANARY` is
-unset. They are written against the compiled stylesheet's own specificity, so
-they are more brittle than a code change — keep them few and deliberate.
-
-Note that an `FS_*` variable sets a setting's **default**, not its value. A value
-saved through the Admin Console is stored separately and still wins, so where the
-state directory *is* persisted, a console edit will override the environment. Where
-it is not persisted — the kubernetes deployment — a console edit appears to work and
-is silently lost on restart.
-
-```bash
-./dist/filestash-debug
-# 2024/10/22 21:02:51 SYST INFO [http] starting ...
-# 2024/10/22 21:02:52 SYST INFO [http] listening on :8334
-# 2024/10/22 21:02:55 HTTP 307 GET    0.1ms /login
-# 2024/10/22 21:02:55 HTTP 200 GET    0.1ms /custom.css
-# 2024/10/22 21:02:55 HTTP 401 GET    0.2ms /api/session
-# 2024/10/22 21:02:55 HTTP 200 GET    1.6ms /api/config
-# 2024/10/22 21:02:56 HTTP 304 GET    7.8ms /api/backend
-# 2024/10/22 21:02:56 HTTP 200 GET    0.4ms /manifest.json
-# 2024/10/22 21:02:57 HTTP 304 GET    0.1ms /sw_cache.js
-```
-
-Navigating to `http://localhost:8334/login#type=s3_oidc&token=xxx` will authorize the user and redirect to the S3 bucket. Can also pass `role_arn` to assume a specific role, `region` to specify a region e.g. if role doesn't have `GetBucketLocation`, `path` like `/example-bucket/acme-lab_ephys/` to set the root directory. Without the overrides in the query params, the application will fall back to the configuration values defined in the Admin Console and/or environment variables.
-
-Alternatively, pass `project` only in the URL: `http://localhost:8334/login#type=s3_oidc&project=acme-lab_ephys&token=xxx`, which will use the `role_arn` and other defaults defined in the Admin Console and/or environment variables to get the `path`, default `region`, and `role_arn` for the user.
+`https://localhost:8334/login#type=s3_oidc&token=xxx` signs the user in and opens the bucket.
+The parameters go in the URL fragment so the token stays out of server and proxy logs. You can
+also pass `role_arn`, `region` (for a role without `GetBucketLocation`) and `path` (for example
+`/example-bucket/acme-lab_ephys/`). Or pass only `project`
+(`/login#type=s3_oidc&project=acme-lab_ephys&token=xxx`) to derive `path`, `region` and
+`role_arn` from the configured defaults.
 
 ## How to Enable Internal Token Exchange in KeyCloak
 
@@ -280,7 +315,7 @@ Access token decodes to:
   "scope": "email profile groups",
   "sid": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "email_verified": true,
-  "name": "Test User",
+  "name": "Jane Doe",
   "groups": [
     "datajoint",
     "acme-lab_ephys",
@@ -288,66 +323,33 @@ Access token decodes to:
     "default-roles-datajoint",
     "uma_authorization"
   ],
-  "preferred_username": "test-user",
-  "given_name": "Test",
-  "family_name": "User",
-  "email": "test-user@example.org"
+  "preferred_username": "jdoe",
+  "given_name": "Jane",
+  "family_name": "Doe",
+  "email": "jdoe@example.com"
 }
 ```
 
 For assume role with token in AWS, `workss3` has a User Role Mapping in dedicated scopes, that makes the access token's `aud` the same as the `groups`. Then AWS converts `aud` to `oaud` [under the hood](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#condition-keys-wif). `aud` won't be the same as grouops, unless you attach a role to the group via the User Role Mapping.
 
-# Documentation
-- [Getting started](https://www.filestash.app/docs/)
-- [Installation](https://www.filestash.app/docs/install-and-upgrade/)
-- [FAQ](https://www.filestash.app/docs/faq/)
-
-# Screenshots
-<p align="center">
-    <a href="https://demo.filestash.app">
-        <img src="https://raw.githubusercontent.com/mickael-kerjean/filestash_images/master/.assets/navigation.gif" alt="user experience on navigation" />
-    </a>
-</p>
-<p align="center">
-    <a href="http://demo.filestash.app">
-        <img src="https://raw.githubusercontent.com/mickael-kerjean/filestash_images/master/.assets/photo_management.gif" alt="user experience on medias" />
-    </a>
-</p>
-
-# Core Principles and Ideas
-
-Filestash started as an attempt to solve the "Dropbox problem" by abstracting the storage layer, allowing you to "bring your own backend" by implementing this interface:
-```go
-type IBackend interface {
-	Init(params map[string]string, app *App) (IBackend, error) // constructor
-	Ls(path string) ([]os.FileInfo, error)           // list files in a folder
-	Cat(path string) (io.ReadCloser, error)          // download a file
-	Mkdir(path string) error                         // create a folder
-	Rm(path string) error                            // remove something
-	Mv(from string, to string) error                 // rename something
-	Save(path string, file io.Reader) error          // save a file
-	Touch(path string) error                         // create a file
-	LoginForm() Form                                 // dynamic form generation for the login
-}
-```
-
-The software is effectively 2 distinct parts: Core and [Plugins](https://github.com/mickael-kerjean/filestash/tree/master/server/plugin). Plugins act as "Lego blocks" that shape all the opinions on how the file manager operates, such as who can do what and where (aka, the authorisation), how the search features work (e.g., recursive search, full text search, ...), how users are authenticated (e.g., passthrough to the storage layer, LDAP, OIDC, SAML, signed URLs), how the application behaves when opening different file types, etc...
-
-The architecture is designed to enable implementers to build file managers that are fit for purpose. To cite an example, several control panels for elevators in Europe feature QR codes generated by Filestash. Technicians responsible for their maintenance scan these QR codes to access the complete history of the elevator, upload new records, access relevant external resources, and view a banner displaying location specific metadata from the ERP. What would have been a complex custom solution was made possible through the addition of two plugins: one for QR code generation and another for ERP integration. Everything else was off the shelf.
-
-# Documentation
-- [Getting started](https://www.filestash.app/docs/)
-- [Installation](https://www.filestash.app/docs/install-and-upgrade/)
-- [API](https://www.filestash.app/docs/api/)
 
 # Support
-- For companies -> [support contract](https://www.filestash.app/pricing/)
-- For individuals -> [#filestash](https://kiwiirc.com/nextclient/#irc://irc.libera.chat/#filestash?nick=guest??) on IRC (libera.chat). To financially contribute to the project:
+
+- Commercial Users → [support contract](https://www.filestash.app/pricing/?origin=github)
+- For individuals:
+  - [#filestash](https://kiwiirc.com/nextclient/#irc://irc.libera.chat/#filestash?nick=guest??) on IRC (libera.chat)
   - Bitcoin: `3LX5KGmSmHDj5EuXrmUvcg77EJxCxmdsgW`
   - [Open Collective](https://opencollective.com/filestash)
 
+
+# Why
+
+Familiar with the infamous comment from Dropbox's launch on HN? In my memory it goes like this:
+
+<img src="https://raw.githubusercontent.com/mickael-kerjean/filestash_images/master/.assets/hn.png" />
+
 # Credits
-- [Contributors](https://github.com/mickael-kerjean/filestash/graphs/contributors) and folks developing [awesome libraries](https://github.com/mickael-kerjean/filestash/blob/master/go.mod)
-- This project is tested with BrowserStack
-- Logo derived from the work of [ssnjrthegr8](https://github.com/ssnjrthegr8), Iconography from [flaticon](https://www.flaticon.com/), [fontawesome](https://fontawesome.com) and [material](https://material.io/icons/)
-- [libvips](https://github.com/libvips/libvips) and [libraw](https://github.com/LibRaw/LibRaw). Those libraries are statically compiled in Filestash. Instructions to build Filestash is available [here](https://github.com/mickael-kerjean/filestash/blob/master/.drone.yml) and instructions to create your own static library for libvips and libraw is to be found [here](https://github.com/mickael-kerjean/filestash/tree/master/server/plugin/plg_image_light/deps)
+
+Filestash stands on the shoulders of: [contributors](https://github.com/mickael-kerjean/filestash/graphs/contributors), folks developing [awesome libraries](https://github.com/mickael-kerjean/filestash/blob/master/go.mod), [BrandonM](https://news.ycombinator.com/user?id=BrandonM), a whole bunch of C stuff (the [C standard library](https://imgs.xkcd.com/comics/dependency.png), [libjpeg](https://libjpeg-turbo.org/), [libpng](https://www.libpng.org/pub/png/libpng.html), [libgif](https://giflib.sourceforge.net/), [libraw](https://www.libraw.org/about) and many more), [fontawesome](https://fontawesome.com), [material](https://material.io/icons/), [Browser stack](https://www.browserstack.com/) to let us test on real devices, and the many guys from Nebraska and elsewhere who have been thanklessly maintaining the critical pieces that Filestash sits on top:
+
+<img src="https://imgs.xkcd.com/comics/dependency.png" alt="so long, and thanks for all the fish" />

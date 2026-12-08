@@ -1,19 +1,35 @@
 import { createElement } from "../../lib/skeleton/index.js";
 import { animate, opacityOut, opacityIn } from "../../lib/animate.js";
 import assert from "../../lib/assert.js";
+import { forwardURLParams } from "../../lib/path.js";
 import { get as getConfig } from "../../model/config.js";
+import notification from "../../components/notification.js";
+import { createModal } from "../../components/modal.js";
+import { copyToClipboard } from "../../helpers/clipboard.js";
+import t from "../../locales/index.js";
+import componentDelete from "./modal_delete.js";
+import { clearCache } from "./cache.js";
 
 import { extractPath, isDir, isNativeFileUpload } from "./helper.js";
 import { files$ } from "./ctrl_filesystem.js";
-import { addSelection, isSelected, clearSelection } from "./state_selection.js";
+import { addSelection, isSelected, clearSelection, expandSelection } from "./state_selection.js";
 
-import { mv as mv$ } from "./model_files.js";
-import { mv as mvVL, withVirtualLayer } from "./model_virtual_layer.js";
+import { mv as mv$, rm as rm$ } from "./model_files.js";
+import { mv as mvVL, rm as rmVL, withVirtualLayer } from "./model_virtual_layer.js";
 
 const mv = (from, to) => withVirtualLayer(
     mv$(from, to),
     mvVL(from, to),
 );
+const rm = (...paths) => withVirtualLayer(
+    rm$(...paths),
+    rmVL(...paths),
+);
+
+const ACTION_ICON = {
+    COPY: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNmY2ZjZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iOSIgeT0iOSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjEzIiByeD0iMiIvPjxwYXRoIGQ9Ik01IDE1SDRhMiAyIDAgMCAxLTItMlY0YTIgMiAwIDAgMSAyLTJoOWEyIDIgMCAwIDEgMiAydjEiLz48L3N2Zz4=",
+    DELETE: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNmY2ZjZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTMgNmgxOE04IDZWNGg4djJNMTkgNmwtMSAxNEg2TDUgNk0xMCAxMXY2TTE0IDExdjYiLz48L3N2Zz4=",
+};
 
 const IMAGE = {
     FILE: "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBoZWlnaHQ9IjE2IiB3aWR0aD0iMTYiPgogIDxwYXRoIHN0eWxlPSJjb2xvcjojMDAwMDAwO3RleHQtaW5kZW50OjA7dGV4dC10cmFuc2Zvcm06bm9uZTtmaWxsOiM4YzhjOGM7ZmlsbC1vcGFjaXR5OjE7c3Ryb2tlLXdpZHRoOjAuOTg0ODEwNDEiIGQ9Im0gMiwxMy4wODI0MTIgMC4wMTk0NjIsMS40OTIzNDcgYyA1ZS02LDAuMjIyMTQ1IDAuMjA1NTkwMiwwLjQyNDI2MiAwLjQzMTE1MDIsMC40MjQyNzIgTCAxMy41ODk2MTIsMTUgQyAxMy44MTUxNzMsMTQuOTk5OTk1IDEzLjk5OTk5LDE0Ljc5Nzg3NCAxNCwxNC41NzU3MjkgdiAtMS40OTMzMTcgYyAtNC4xNzE4NjkyLDAuNjYyMDIzIC03LjY1MTY5MjgsMC4zOTg2OTYgLTEyLDAgeiIgLz4KICA8cGF0aCBzdHlsZT0iY29sb3I6IzAwMDAwMDt0ZXh0LWluZGVudDowO3RleHQtdHJhbnNmb3JtOm5vbmU7ZGlzcGxheTppbmxpbmU7ZmlsbDojYWFhYWFhO3N0cm9rZS13aWR0aDowLjk4NDA4MTI3IiBkPSJNIDIuMzUwMSwxLjAwMTMzMTIgQyAyLjE1MjU5LDEuMDM4MzI0NyAxLjk5NjU5LDEuMjI3MjcyMyAyLjAwMDA5LDEuNDI0OTM1NiBWIDE0LjEzMzQ1NyBjIDVlLTYsMC4yMjE4MTYgMC4yMDUyMywwLjQyMzYzNCAwLjQzMDc5LDAuNDIzNjQ0IGwgMTEuMTM5LC0xLjAxZS00IGMgMC4yMjU1NiwtNmUtNiAwLjQzMDExLC0wLjIwMDc1OCAwLjQzMDEyLC0wLjQyMjU3NCBsIDYuN2UtNCwtOS44MjI2NDI2IGMgLTIuNDg0MDQ2LC0xLjM1NTAwNiAtMi40MzUyMzQsLTIuMDMxMjI1NCAtMy41MDAxLC0zLjMwOTcwNyAtMC4wNDMsLTAuMDE1ODgyIDAuMDQ2LDAuMDAxNzQgMCwwIEwgMi40MzA2NywxLjAwMTEwOCBDIDIuNDAzODMsMC45OTg1OSAyLjM3Njc0LDAuOTk4NTkgMi4zNDk5LDEuMDAxMTA4IFoiIC8+CiAgPHBhdGggc3R5bGU9ImRpc3BsYXk6aW5saW5lO2ZpbGw6IzhjOGM4YztmaWxsLW9wYWNpdHk6MTtzdHJva2U6IzllNzU3NTtzdHJva2Utd2lkdGg6MDtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIiBkPSJtIDEwLjUwMDU3LDEuMDAyMDc2NCBjIDAsMy4yNzY4MDI4IC0wLjAwNTIsMy4xNzM5MTYxIDAuMzYyOTIxLDMuMjY5ODIwMiAwLjI4MDEwOSwwLjA3Mjk4NCAzLjEzNzE4LDAuMDM5ODg3IDMuMTM3MTgsMC4wMzk4ODcgLTEuMTIwMDY3LC0xLjA1NTY2OTIgLTIuMzMzNCwtMi4yMDY0NzEzIC0zLjUwMDEsLTMuMzA5NzA3NCB6IiAvPgo8L3N2Zz4K",
@@ -38,7 +54,7 @@ export function init() {
 }
 
 const $tmpl = createElement(`
-    <a href="__TEMPLATE__" class="component_thing no-select" draggable="false" data-link>
+    <a href="__TEMPLATE__" class="component_thing no-select" data-selectable="true" draggable="false" data-link>
         <div class="component_checkbox"><input name="select" type="checkbox"><span class="indicator"></span></div>
         <img class="component_icon" loading="lazy" draggable="false" src="__TEMPLATE__" alt="directory">
         <div class="info_extension"><span class="ellipsis"></span></div>
@@ -48,6 +64,7 @@ const $tmpl = createElement(`
             </span></span>
         </span>
         <span class="component_datetime"></span>
+        <div class="component_action"></div>
         <div class="selectionOverlay"></div>
     </a>
 `);
@@ -64,6 +81,7 @@ export function createThing({
     path = "",
     size = 0,
     loading = false,
+    offline = false,
     link = "",
     view = "",
     search = "",
@@ -83,13 +101,15 @@ export function createThing({
     const $label = $thing.children[3].firstElementChild.firstElementChild; // = qs($thing, ".component_filename .file-details > span");
     const $time = $thing.children[4]; // = qs($thing, ".component_datetime");
 
-    $link.setAttribute("href", link + location.search);
+    $link.setAttribute("href", link);
+    if (location.search) $link.setAttribute("href", forwardURLParams(link, ["share", "canary"]));
     $thing.setAttribute("data-droptarget", type === "directory");
     $thing.setAttribute("data-n", n);
     $thing.setAttribute("data-path", path);
     $thing.classList.add("view-" + view);
     $time.textContent = formatTime(time);
     $img.setAttribute("src", (type === "file" ? IMAGE.FILE : IMAGE.FOLDER));
+    $img.setAttribute("alt", type);
     $label.textContent = name;
 
     if (type === "file") {
@@ -99,8 +119,8 @@ export function createThing({
         $filesize.textContent = formatSize(size);
         $label.appendChild($filesize);
     }
-    if (mime && view === "grid" && TYPES.THUMBNAILER.has(mime)) {
-        $extension.classList.add("hidden");
+    if (mime && view === "grid" && TYPES.THUMBNAILER.has(mime) && offline === false) {
+        $extension.style.display = "none";
         $img.classList.add("thumbnail");
         const $placeholder = $img.cloneNode(true);
         $placeholder.classList.add("placeholder");
@@ -137,24 +157,28 @@ export function createThing({
 
     if (loading) {
         $img.setAttribute("src", IMAGE.LOADING);
-        $link.setAttribute("href", "#");
+        $img.setAttribute("alt", "loading");
+        $link.removeAttribute("href");
         $extension.innerHTML = "";
-        return $thing;
-    } else if (search !== "") {
-        $checkbox.classList.add("hidden");
-        if (view === "list") $img.style.visibility = "initial";
         return $thing;
     } else if (type === "hidden") {
         $thing.classList.add("hidden");
         return $thing;
+    } else if (offline) {
+        $thing.setAttribute("data-selectable", "false");
+        $link.removeAttribute("href");
+        $checkbox.classList.add("hidden");
+        return $thing;
     }
+
+    renderActions($thing.children[5], { name, path, permissions });
 
     const checked = isSelected(n);
     if (permissions && permissions.can_move !== false) $thing.setAttribute("draggable", "true");
     $thing.classList.add(checked ? "selected" : "not-selected");
     $checkbox.firstElementChild.checked = checked;
     $checkbox.onclick = (e) => {
-        e.preventDefault();
+        if (e.target.nodeName !== "INPUT") e.preventDefault(); // eg: keyboard navigation
         e.stopPropagation();
         addSelection({
             n,
@@ -163,14 +187,24 @@ export function createThing({
             files: (files$.value || []),
         });
     };
+    $thing.onclick = (e) => {
+        if (getConfig("open_mode") !== "double_click") return;
+        else if (isSelected(n) && expandSelection().length === 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearSelection();
+        $checkbox.onclick(e);
+    };
     $thing.ondragstart = (e) => {
+        if (expandSelection().length > 0) return e.preventDefault();
         clearSelection();
         $thing.classList.add("hover");
+        $checkbox.style.display = "none";
         e.dataTransfer.setData("path", path);
-        e.dataTransfer.setDragImage($thing, e.offsetX, -10);
     };
     $thing.ondrop = async(e) => {
         $thing.classList.remove("hover");
+        $checkbox.style.display = "";
         const from = e.dataTransfer.getData("path");
         let to = path;
         if ($thing.getAttribute("data-droptarget") !== "true") return;
@@ -193,6 +227,53 @@ export function createThing({
         $thing.classList.remove("hover");
     };
     return $thing;
+}
+
+// Row actions, shown on hover: copy the full path, and delete where allowed.
+function renderActions($action, { name, path, permissions }) {
+    const $copy = document.createElement("img");
+    $copy.className = "component_icon";
+    $copy.setAttribute("draggable", "false");
+    $copy.setAttribute("src", ACTION_ICON.COPY);
+    $copy.setAttribute("alt", "copy");
+    $copy.setAttribute("title", t("Copy path"));
+    $copy.onclick = (e) => {
+        // preventDefault keeps the row's link from opening; stopPropagation keeps the
+        // row from being selected.
+        e.preventDefault();
+        e.stopPropagation();
+        // No leading "/", the format our users paste into pipeline configuration.
+        const p = path.replace(/^\//, "");
+        copyToClipboard(p).then((copied) => copied
+            ? notification.info(t("Copied") + ": " + p)
+            : notification.error(t("Couldn't copy the path")));
+    };
+    $action.appendChild($copy);
+
+    if (permissions && permissions.can_delete === false) return;
+    const $delete = document.createElement("img");
+    $delete.className = "component_icon";
+    $delete.setAttribute("draggable", "false");
+    $delete.setAttribute("src", ACTION_ICON.DELETE);
+    $delete.setAttribute("alt", "delete");
+    $delete.setAttribute("title", t("Remove"));
+    $delete.onclick = async(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+            await componentDelete(
+                createModal({ withButtonsRight: t("OK"), withButtonsLeft: t("CANCEL") }),
+                name.substr(0, 15).trim(),
+            );
+        } catch (err) {
+            return; // the modal was dismissed
+        }
+        // rm resolves to undefined when the request fails; model_files has already
+        // shown the error.
+        if (await rm(path).toPromise() === undefined) return;
+        clearCache(path);
+    };
+    $action.appendChild($delete);
 }
 
 function formatTime(unixTime) {

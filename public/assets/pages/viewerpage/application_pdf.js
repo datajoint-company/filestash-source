@@ -1,6 +1,6 @@
 import { createElement } from "../../lib/skeleton/index.js";
 import rxjs, { effect, onLoad } from "../../lib/rx.js";
-import { qs } from "../../lib/dom.js";
+import { qs, safe } from "../../lib/dom.js";
 import { createLoader } from "../../components/loader.js";
 import { loadCSS, loadJS } from "../../helpers/loader.js";
 import { join } from "../../lib/path.js";
@@ -21,18 +21,18 @@ export default async function(render, opts) {
 function ctrlPDFNative(render, { getFilename, getDownloadUrl }) {
     const $page = createElement(`
         <div class="component_pdfviewer">
-            <component-menubar filename="${getFilename()}"></component-menubar>
+            <component-menubar filename="${safe(getFilename())}"></component-menubar>
             <div data-bind="pdf">
                 <embed
                     class="hidden"
-                    src="${getDownloadUrl()}#toolbar=0"
+                    src="${safe(getDownloadUrl(false))}#toolbar=0"
                     type="application/pdf"
                 />
             </div>
         </div>
     `);
     render($page);
-    renderMenubar(qs($page, "component-menubar"), buttonDownload(getFilename(), getDownloadUrl()));
+    renderMenubar(qs($page, "component-menubar"), buttonDownload(getDownloadUrl()));
 
     const removeLoader = createLoader(qs($page, `[data-bind="pdf"]`));
     effect(onLoad(qs($page, "embed")).pipe(
@@ -46,7 +46,7 @@ function ctrlPDFNative(render, { getFilename, getDownloadUrl }) {
 async function ctrlPDFJs(render, { getFilename, getDownloadUrl }) {
     const $page = createElement(`
         <div class="component_pdfviewer">
-            <component-menubar filename="${getFilename()}"></component-menubar>
+            <component-menubar filename="${safe(getFilename())}"></component-menubar>
             <div data-bind="pdf"></div>
         </div>
     `);
@@ -56,7 +56,7 @@ async function ctrlPDFJs(render, { getFilename, getDownloadUrl }) {
     const createBr = () => $container.appendChild(createElement(`<div style="height:${document.body.clientWidth > 600 ? 20 : 5}px">&nbsp;</div>`));
     const removeLoader = createLoader($container);
     const base = qs(document.head, "base").getAttribute("href");
-    effect(rxjs.from(window.pdfjsLib.getDocument(base + getDownloadUrl()).promise).pipe(
+    effect(rxjs.from(window.pdfjsLib.getDocument(base + getDownloadUrl(false)).promise).pipe(
         removeLoader,
         rxjs.mergeMap(async(pdf) => {
             createBr();

@@ -161,10 +161,20 @@ export function save(path, size) {
             if (basepath === currentPath()) removeLoading(virtualFiles$, basepath, filename);
             else onDestroy(() => removeLoading(virtualFiles$, basepath, filename));
             onDestroy(() => statePop(virtualFiles$, basepath, filename));
-            await fscache().update(basepath, ({ files = [], ...rest }) => ({
-                files: files.concat([file]),
-                ...rest,
-            }));
+
+            const isOverwrite = ((await fscache().get(basepath))?.files || []).some((f) => f.name === filename);
+            if (isOverwrite) {
+                await fscache().update(basepath, ({ files = [], ...rest }) => ({
+                    files: files.map((f) => f.name === filename ? { ...f, size, time: file.time } : f),
+                    ...rest,
+                }));
+                statePop(virtualFiles$, basepath, filename);
+            } else {
+                await fscache().update(basepath, ({ files = [], ...rest }) => ({
+                    files: files.concat([file]),
+                    ...rest,
+                }));
+            }
             hooks.mutation.emit({ op: "save", path: basepath });
         }
 
@@ -252,7 +262,11 @@ export function rm(...paths) {
                     name: arr[i+1],
                     fn: (file) => {
                         if (file.name === arr[i+1]) {
-                            file = { ...file, loading: false, last: false };
+                            file = {
+                                ...file,
+                                loading: false,
+                                last: false
+                            };
                         }
                         return file;
                     },
@@ -274,7 +288,7 @@ export function mv(fromPath, toPath) {
          */
         before() {
             if (fromBasepath === toBasepath) this._beforeSamePath();
-            else this._beforeSamePath();
+            else this._beforeDifferentPath();
         }
 
         _beforeSamePath() {
@@ -282,9 +296,12 @@ export function mv(fromPath, toPath) {
                 name: fromName,
                 fn: (file) => {
                     if (file.name === fromName) {
-                        file.loading = true;
-                        file.name = toName;
                         type = file.type;
+                        return {
+                            ...file,
+                            name: toName,
+                            loading: true,
+                        };
                     }
                     return file;
                 },
@@ -296,9 +313,12 @@ export function mv(fromPath, toPath) {
                 name: fromName,
                 fn: (file) => {
                     if (file.name === fromName) {
-                        file.loading = true;
-                        file.last = true;
                         type = file.type;
+                        return {
+                            ...file,
+                            loading: true,
+                            last: true,
+                        };
                     }
                     return file;
                 },
@@ -374,10 +394,31 @@ export function mv(fromPath, toPath) {
          * @override
          */
         async afterError() {
-            statePop(mutationFiles$, fromBasepath, fromName);
-            if (fromBasepath !== toBasepath) {
+            if (fromBasepath === toBasepath) stateAdd(mutationFiles$, fromBasepath, {
+                name: fromName,
+                fn: (file) => {
+                    if (file.name === toName) return {
+                        ...file,
+                        name: fromName,
+                        loading: false,
+                    };
+                    return file;
+                },
+            }); else {
+                stateAdd(mutationFiles$, fromBasepath, {
+                    name: fromName,
+                    fn: (file) => {
+                        if (file.name === fromName) return {
+                            ...file,
+                            loading: false,
+                            last: false,
+                        };
+                        return file;
+                    },
+                });
                 statePop(virtualFiles$, toBasepath, toName);
             }
+            statePop(mutationFiles$, fromBasepath, fromName);
             return rxjs.EMPTY;
         }
     }();

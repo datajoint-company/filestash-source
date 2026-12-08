@@ -1,13 +1,13 @@
-import { createElement, nop } from "../../lib/skeleton/index.js";
+import { createElement } from "../../lib/skeleton/index.js";
 import rxjs, { effect } from "../../lib/rx.js";
-import { qs, qsa } from "../../lib/dom.js";
+import { qs, qsa, safe } from "../../lib/dom.js";
 import ajax from "../../lib/ajax.js";
 import { loadCSS } from "../../helpers/loader.js";
 import t from "../../locales/index.js";
 import { createLoader } from "../../components/loader.js";
 import { get as getPlugin } from "../../model/plugin.js";
-import ctrlError from "../ctrl_error.js";
 
+import ctrlDownloader, { init as initDownloader } from "./application_downloader.js";
 import { renderMenubar, buttonDownload } from "./component_menubar.js";
 import { transition } from "./common.js";
 
@@ -19,10 +19,10 @@ class ITable {
     getBody() { throw new Error("NOT_IMPLEMENTED"); }
 }
 
-export default async function(render, { mime, getDownloadUrl = nop, getFilename = nop, hasMenubar = true }) {
+export default async function(render, { mime, getDownloadUrl, getFilename, hasMenubar = true, acl$ = rxjs.EMPTY, module = null }) {
     const $page = createElement(`
         <div class="component_tableviewer">
-            <component-menubar filename="${getFilename()}" class="${!hasMenubar && "hidden"}"></component-menubar>
+            <component-menubar filename="${safe(getFilename())}" class="${!hasMenubar && "hidden"}"></component-menubar>
             <div class="component_table_container">
                 <table class="table">
                     <thead class="thead"></thead>
@@ -34,7 +34,7 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
     render($page);
     const $menubar = renderMenubar(
         qs($page, "component-menubar"),
-        buttonDownload(getFilename(), getDownloadUrl()),
+        buttonDownload(getDownloadUrl()),
     );
     const $dom = {
         thead: qs($page, ".thead"),
@@ -54,8 +54,9 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
             const loader = getPlugin(mime);
             if (!loader) throw new TypeError(`unsupported mimetype "${mime}"`);
             const [, url] = loader;
-            const module = await import(url);
-            const table = new (await module.default(ITable))(response, { $menubar });
+            const m = module || (await import(url)).default;
+            let table = new (await m(ITable, { $menubar }))(response);
+            if (typeof table.then === "function") table = await table;
             STATE.header = table.getHeader();
             STATE.body = table.getBody();
             STATE.rows = STATE.body;
@@ -65,7 +66,10 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
             buildHead(STATE, $dom, padding);
             buildRows(STATE.rows.slice(0, MAX_ROWS), STATE.header, $dom.tbody, padding, true, false);
         }),
-        rxjs.catchError(ctrlError()),
+        rxjs.catchError(() => rxjs.from(initDownloader()).pipe(
+            rxjs.tap(() => ctrlDownloader(render, { acl$, getFilename, getDownloadUrl })),
+            rxjs.mergeMap(() => rxjs.EMPTY),
+        )),
         rxjs.share(),
     );
     effect(init$);
@@ -138,10 +142,15 @@ export default async function(render, { mime, getDownloadUrl = nop, getFilename 
     ));
 }
 
-export function init() {
+export function init($root) {
+    const priors = ($root && [
+        $root.classList.add("component_page_viewerpage"),
+        loadCSS(import.meta.url, "./component_menubar.css"),
+        loadCSS(import.meta.url, "../ctrl_viewerpage.css"),
+    ]);
     return Promise.all([
         loadCSS(import.meta.url, "./application_table.css"),
-        loadCSS(import.meta.url, "./component_menubar.css"),
+        ...priors,
     ]);
 }
 
@@ -149,6 +158,7 @@ async function buildRows(rows, legends, $tbody, padding, isInit, withClear) {
     if (withClear) $tbody.innerHTML = "";
     for (let i=0; i<rows.length; i++) {
         const obj = rows[i];
+        if (!obj) break;
         const $tr = createElement(`<div class="tr"></div>`);
         legends.forEach(({ name, size }, i) => {
             const $col = createElement(`<div class="${withCenter("td ellipsis", size, i === legends.length -1)}" style="${styleCell(size, name, padding)}"></div>`);
@@ -184,7 +194,7 @@ function buildHead(STATE, $dom, padding) {
         `);
         $th.setAttribute("title", name);
         $th.textContent = name;
-        $th.appendChild(createElement(`<img class="no-select" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+CiAgPHBhdGggc3R5bGU9ImZpbGw6IzAwMDAwMDtmaWxsLW9wYWNpdHk6MC41MzMzMzMyMSIgZD0ibSA3LjcwNSw4LjA0NSA0LjU5LDQuNTggNC41OSwtNC41OCAxLjQxLDEuNDEgLTYsNiAtNiwtNiB6IiAvPgogIDxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0wLS4yNWgyNHYyNEgweiIgLz4KPC9zdmc+Cg==" />`));
+        $th.appendChild(createElement(`<img class="no-select" alt="sort" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+CiAgPHBhdGggc3R5bGU9ImZpbGw6IzAwMDAwMDtmaWxsLW9wYWNpdHk6MC41MzMzMzMyMSIgZD0ibSA3LjcwNSw4LjA0NSA0LjU5LDQuNTggNC41OSwtNC41OCAxLjQxLDEuNDEgLTYsNiAtNiwtNiB6IiAvPgogIDxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0wLS4yNWgyNHYyNEgweiIgLz4KPC9zdmc+Cg==" />`));
         let ascending = null;
         qs($th, "img").onclick = (e) => {
             ascending = !ascending;
@@ -227,8 +237,12 @@ function resizeLastColumnIfNeeded({ $target, $childs, padding = 0 }) {
 function sortBy(rows, ascending, key) {
     const o = ascending ? 1 : -1;
     return rows.sort((a, b) => {
-        if (a[key] === b[key]) return 0;
-        else if (a[key] < b[key]) return -o;
-        return o;
+        let diff = a[key] - b[key];
+        if (isNaN(diff)) {
+            if (a[key] === b[key]) diff = 0;
+            else if (a[key] < b[key]) diff = -1;
+            else diff = 1;
+        }
+        return o*diff;
     });
 }
